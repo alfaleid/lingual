@@ -1,0 +1,80 @@
+/// Small line icons, drawn so they look the same on every version of Windows.
+namespace gui
+
+@derive(Copy, Eq)
+enum Icon { Home, History, Models, Words, Settings, Copy, Bin, Down, Cross, Check, Mic, Stop, Minimize, Maximize, Restore }
+
+@derive(Copy)
+struct Pen { u: f32, st: ui.canvas.StrokeStyle }
+
+priv fn line(mut g: ui.canvas.Ctx, p: Pen, x0: f32, y0: f32, x1: f32, y1: f32) {
+    g.line(ui.canvas.Pt.new(x0 * p.u, y0 * p.u), ui.canvas.Pt.new(x1 * p.u, y1 * p.u), p.st)
+}
+
+/// Lingual's mark (brand/mark.svg): an l that runs into a sound wave. `w` wide, a little less high.
+fn draw_mark(mut v: ui.View<Msg>, key: str, w: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w, h: w * 0.899 }) { mut g =>
+        let u = w / 268.0
+        let st = ui.canvas.StrokeStyle { width: std.num.max<f32>(15.0 * u, 1.4), ink, caps: ui.CAP_ROUND }
+        let curves: [(f32, f32, f32, f32, f32, f32, f32, f32); 24] = [
+            (7.0, 157.5, 17.0, 157.5, 31.0, 158.5, 43.0, 149.5),
+            (43.0, 149.5, 66.0, 133.5, 79.0, 96.5, 79.0, 58.5),
+            (79.0, 58.5, 79.0, 26.5, 71.0, 6.5, 56.0, 6.5),
+            (56.0, 6.5, 39.0, 6.5, 31.0, 38.5, 31.0, 88.5),
+            (31.0, 88.5, 31.0, 153.5, 44.0, 196.5, 72.0, 196.5),
+            (72.0, 196.5, 94.0, 196.5, 103.0, 178.5, 103.0, 154.5),
+            (103.0, 154.5, 103.0, 145.2, 103.0, 135.8, 103.0, 126.5),
+            (103.0, 126.5, 103.0, 119.2, 108.9, 113.2, 116.2, 113.2),
+            (116.2, 113.2, 123.6, 113.2, 129.5, 119.2, 129.5, 126.5),
+            (129.5, 126.5, 129.5, 158.2, 129.5, 189.8, 129.5, 221.5),
+            (129.5, 221.5, 129.5, 228.8, 135.4, 234.8, 142.8, 234.8),
+            (142.8, 234.8, 150.1, 234.8, 156.0, 228.8, 156.0, 221.5),
+            (156.0, 221.5, 156.0, 177.2, 156.0, 132.8, 156.0, 88.5),
+            (156.0, 88.5, 156.0, 81.3, 161.8, 75.5, 169.0, 75.5),
+            (169.0, 75.5, 176.2, 75.5, 182.0, 81.3, 182.0, 88.5),
+            (182.0, 88.5, 182.0, 120.2, 182.0, 151.8, 182.0, 183.5),
+            (182.0, 183.5, 182.0, 190.7, 187.8, 196.5, 195.0, 196.5),
+            (195.0, 196.5, 202.2, 196.5, 208.0, 190.7, 208.0, 183.5),
+            (208.0, 183.5, 208.0, 164.5, 208.0, 145.5, 208.0, 126.5),
+            (208.0, 126.5, 208.0, 119.3, 213.8, 113.5, 221.0, 113.5),
+            (221.0, 113.5, 228.2, 113.5, 234.0, 119.3, 234.0, 126.5),
+            (234.0, 126.5, 234.0, 131.2, 234.0, 135.8, 234.0, 140.5),
+            (234.0, 140.5, 234.0, 151.5, 240.0, 157.5, 250.0, 157.5),
+            (250.0, 157.5, 253.7, 157.5, 257.3, 157.5, 261.0, 157.5),
+        ]
+        for i in 0..curves.len() {
+            let c = curves[i]
+            g.cubic_bezier(ui.canvas.Pt.new(c.0 * u, c.1 * u), ui.canvas.Pt.new(c.2 * u, c.3 * u), ui.canvas.Pt.new(c.4 * u, c.5 * u), ui.canvas.Pt.new(c.6 * u, c.7 * u), st)
+        }
+    }
+}
+
+fn draw_icon(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut g =>
+        let u = size / 16.0
+        let st = ui.canvas.StrokeStyle { width: 1.5 * std.num.max<f32>(u, 0.9), ink, caps: ui.CAP_ROUND }
+        let pi: f32 = 3.14159265
+        let p = Pen { u, st }
+        match icon {
+            .Home => { line(mut g, p, 2.0, 7.5, 8.0, 2.2); line(mut g, p, 8.0, 2.2, 14.0, 7.5); line(mut g, p, 3.6, 6.6, 3.6, 13.8); line(mut g, p, 12.4, 6.6, 12.4, 13.8); line(mut g, p, 3.6, 13.8, 12.4, 13.8) }
+            .History => { g.arc(ui.canvas.Pt.new(8.0 * u, 8.0 * u), 6.2 * u, 0.0, 2.0 * pi, st); line(mut g, p, 8.0, 4.4, 8.0, 8.2); line(mut g, p, 8.0, 8.2, 10.6, 9.6) }
+            .Models => { line(mut g, p, 3.0, 13.6, 3.0, 9.4); line(mut g, p, 8.0, 13.6, 8.0, 2.4); line(mut g, p, 13.0, 13.6, 13.0, 6.2) }
+            .Words => { line(mut g, p, 2.0, 3.6, 14.0, 3.6); line(mut g, p, 2.0, 8.0, 14.0, 8.0); line(mut g, p, 2.0, 12.4, 9.0, 12.4) }
+            .Settings => { line(mut g, p, 2.0, 4.6, 14.0, 4.6); line(mut g, p, 2.0, 11.4, 14.0, 11.4); line(mut g, p, 10.4, 2.6, 10.4, 6.6); line(mut g, p, 5.6, 9.4, 5.6, 13.4) }
+            .Copy => { line(mut g, p, 5.4, 5.4, 13.6, 5.4); line(mut g, p, 13.6, 5.4, 13.6, 13.6); line(mut g, p, 13.6, 13.6, 5.4, 13.6); line(mut g, p, 5.4, 13.6, 5.4, 5.4); line(mut g, p, 2.4, 10.4, 2.4, 2.4); line(mut g, p, 2.4, 2.4, 10.4, 2.4) }
+            .Bin => { line(mut g, p, 2.6, 4.2, 13.4, 4.2); line(mut g, p, 6.2, 2.0, 9.8, 2.0); line(mut g, p, 4.0, 4.2, 4.7, 13.8); line(mut g, p, 4.7, 13.8, 11.3, 13.8); line(mut g, p, 11.3, 13.8, 12.0, 4.2) }
+            .Down => { line(mut g, p, 3.4, 6.0, 8.0, 10.6); line(mut g, p, 8.0, 10.6, 12.6, 6.0) }
+            .Cross => { line(mut g, p, 4.0, 4.0, 12.0, 12.0); line(mut g, p, 12.0, 4.0, 4.0, 12.0) }
+            .Check => { line(mut g, p, 3.0, 8.6, 6.4, 12.0); line(mut g, p, 6.4, 12.0, 13.0, 4.4) }
+            .Minimize => { line(mut g, p, 3.0, 8.0, 13.0, 8.0) }
+            .Maximize => { line(mut g, p, 3.5, 3.5, 12.5, 3.5); line(mut g, p, 12.5, 3.5, 12.5, 12.5); line(mut g, p, 12.5, 12.5, 3.5, 12.5); line(mut g, p, 3.5, 12.5, 3.5, 3.5) }
+            .Restore => {
+                line(mut g, p, 3.0, 5.6, 10.4, 5.6); line(mut g, p, 10.4, 5.6, 10.4, 13.0); line(mut g, p, 10.4, 13.0, 3.0, 13.0); line(mut g, p, 3.0, 13.0, 3.0, 5.6)
+                line(mut g, p, 5.8, 3.0, 13.0, 3.0); line(mut g, p, 13.0, 3.0, 13.0, 10.2)
+            }
+            .Mic => { line(mut g, p, 8.0, 4.4, 8.0, 7.4); g.arc(ui.canvas.Pt.new(8.0 * u, 7.4 * u), 4.6 * u, 0.0, pi, st); line(mut g, p, 8.0, 12.0, 8.0, 14.4) }
+            .Stop => { line(mut g, p, 4.0, 4.0, 12.0, 4.0); line(mut g, p, 12.0, 4.0, 12.0, 12.0); line(mut g, p, 12.0, 12.0, 4.0, 12.0); line(mut g, p, 4.0, 12.0, 4.0, 4.0) }
+        }
+    }
+    v.decorative()
+}

@@ -1,0 +1,8 @@
+.blood/
+dist/
+data/
+__pycache__/
+*.o
+*.gguf
+brand/fonts/
+.DS_Store

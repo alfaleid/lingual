@@ -1,0 +1,251 @@
+/// What the window knows, and what happens when you click.
+namespace gui
+
+@derive(Copy, Eq)
+enum Page { Home, History, Models, Words, Settings }
+
+/// Which list is open under a chooser.
+@derive(Copy, Eq)
+enum Pick { Language, Mic, KeepOpen, Rest, Program, How(u64) }
+
+enum Msg {
+    Tick
+    Go(Page)
+    /// A request to the background program.
+    Send(str)
+    /// A settings change, as `core.link.apply` reads it.
+    Edit(str)
+    Pick(Pick, f32, f32, f32)
+    ClosePick
+    Choose(u64)
+    Query(str)
+    Word(str)
+    Name(str)
+    Body(str)
+    Try(str)
+    AddWord
+    AddSnippet
+    Copy(str, str)
+    More
+    Confirm(str)
+    Open(str)
+    Start
+    DropProgram(u64)
+}
+
+struct State {
+    page: Page = .Home
+    data: str
+    text: str = ""
+    cfg: core.config.Config
+    st: core.link.Status
+    running: bool = false
+    /// A Lingual from before an update is running: it can't answer this window.
+    old: bool = false
+    /// How many looks in a row found it running but silent.
+    silent: u64 = 0
+    /// A click that didn't reach the background program.
+    unheard: bool = false
+    /// The frame, as lg_look describes it.
+    frame: u32 = 0
+    live: bool = false
+    /// Recent loudness, newest last, one per bar of the waveform.
+    wave: Vec<f32>
+    past: Vec<core.result.Entry> = []
+    now: str = ""
+    light: bool = false
+    query: str = ""
+    shown: u64 = 40
+    word: str = ""
+    name: str = ""
+    body: str = ""
+    trying: str = ""
+    /// What was just copied, so its button can say so.
+    copied: str = ""
+    copied_for: u64 = 0
+    /// The destructive thing waiting for a second click.
+    confirm: str = ""
+    pick: Option<Pick> = .None
+    pick_x: f32 = 0.0
+    pick_y: f32 = 0.0
+    pick_w: f32 = 0.0
+    ticks: u64 = 0
+}
+
+const BARS: u64 = 72
+
+priv fn nothing() -> core.link.Status {
+    core.link.Status { version: core.link.VERSION, rev: 0, state: "", note: "", model: "", fetching: "", percent: 0, have: [], mics: [], autostart: false, capturing: false, refused: "", error: "", checking: false, seen: [] }
+}
+
+/// Where the settings and history are. The background program renames the folder from `Localdict` when it starts.
+priv fn data_dir() -> str needs { Pc, std.sys.Fs } {
+    let beside = "${info(INFO_DIR)}\\data"
+    if std.sys.Fs.exists(beside) ?? false { return beside }
+    let now = "${info(INFO_ROAMING)}\\Lingual"
+    let before = "${info(INFO_ROAMING)}\\Localdict"
+    if !(std.sys.Fs.exists(now) ?? false) && (std.sys.Fs.exists(before) ?? false) { before } else { now }
+}
+
+priv fn read_files(mut s: State) needs { Pc, std.sys.Fs } {
+    s.data = data_dir()
+    s.text = std.sys.Fs.read_text("${s.data}\\settings.toml") ?? core.config.starter()
+    s.cfg = core.config.parse(s.text)
+    s.past = core.past.parse(std.sys.Fs.read_text("${s.data}\\history.jsonl") ?? "")
+}
+
+/// Whether the waveform still has a voice in it to scroll away.
+priv fn moving(s: State) -> bool {
+    for x in s.wave { if x > 0.0 { return true } }
+    false
+}
+
+/// Reads the background program's status.
+priv fn look_around(mut s: State) needs { Pc, std.sys.Fs } {
+    s.ticks += 1
+    if s.copied_for > 0 { s.copied_for -= 1; if s.copied_for == 0 { s.copied = "" } }
+    let buf = Vec.filled<u8>(131072, 0)
+    let level: f32 = 0.0
+    let live: u32 = 0
+    let n = Pc.status(mut buf.items.slice_mut(0, 131072), mut level, mut live)
+    s.frame = Pc.look()
+    let there = Pc.running() != 0
+    let answered = false
+    if n > 0 {
+        if (try std.json.decode<core.link.Status>(std.text.from_utf8_lossy(buf.view_of()[0..n]))).ok() is .Some(st) {
+            if st.version == core.link.VERSION {
+                answered = true
+                s.unheard = false
+                let fresh = st.rev != s.st.rev
+                s.st = move st
+                if fresh { read_files(mut s) }
+            }
+        }
+    }
+    // Busy for a moment is normal; silent for a while means it's another version.
+    s.silent = if !there || answered { 0 } else { s.silent + 1 }
+    s.old = s.silent > 5
+    s.running = there && (answered || (!s.old && s.running))
+    if !s.running { s.st = nothing() }
+    s.live = live != 0 && s.st.state == "recording"
+    if s.live || moving(s) {
+        let _ = try s.wave.remove(0)
+        s.wave.push(if s.live { ui.clamp01(std.f32.sqrt(ui.clamp01(level))) } else { 0.0 })
+    }
+    s.now = info(INFO_TIME)
+    s.light = if s.cfg.theme == "auto" { Pc.light() != 0 } else { s.cfg.theme == "light" }
+}
+
+/// Changes a setting: shown at once, and saved by the background program, or by us when it isn't running.
+priv fn edit(mut s: State, cmd: str) needs { Pc, std.sys.Fs } {
+    if core.link.apply(s.text, cmd) is .Some(next) {
+        s.text = next.clone()
+        s.cfg = core.config.parse(next)
+        s.light = if s.cfg.theme == "auto" { Pc.light() != 0 } else { s.cfg.theme == "light" }
+        if !s.running || Pc.send(cmd) == 0 { let _ = std.sys.write_text("${s.data}\\settings.toml", next) ?? () }
+    }
+}
+
+priv fn save_programs(mut s: State, list: Vec<core.config.App>) needs { Pc, std.sys.Fs } {
+    let line = core.link.set("app", core.link.apps(list))
+    edit(mut s, "del\tapp")
+    edit(mut s, line)
+}
+
+priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Pc, std.sys.Fs } {
+    if !(msg is .Tick) && !(msg is .Confirm(_)) { s.confirm = "" }
+    match msg {
+        .Tick => look_around(mut s)
+        .Go(p) => {
+            if s.st.capturing || s.st.refused.len() > 0 { let _ = Pc.send("capture-off") }
+            s.page = p; s.pick = .None; if p is .History { s.shown = 40 } }
+        .Send(c) => {
+            if c.starts_with("forget\t") { s.past.retain({ e => e.time != c[7..c.len()] }) }
+            if c == "clear-history" { s.past = [] }
+            if c == "reload" { read_files(mut s) }
+            if Pc.send(c) == 0 { s.unheard = true }
+        }
+        .Edit(c) => edit(mut s, c)
+        .Pick(p, x, y, w) => { s.pick = .Some(p); s.pick_x = x; s.pick_y = y; s.pick_w = w }
+        .ClosePick => s.pick = .None
+        .Choose(i) => {
+            let .Some(p) = s.pick else { return }
+            s.pick = .None
+            let list = options(s, p)
+            if i >= list.len() { return }
+            if p is .Program {
+                let exe = list[i].1.clone()
+                s.cfg.apps.push(core.config.App { exe, paste: .Some(.Type), press_enter: .None, trailing_space: .None, language: .None })
+                let apps = std.mem.replace(mut s.cfg.apps, [])
+                save_programs(mut s, apps)
+            } else if p is .How(at) {
+                if at >= s.cfg.apps.len() { return }
+                s.cfg.apps[at].paste = if i == 0 { .Some(.Clipboard) } else if i == 1 { .Some(.Type) } else { .Some(.Copy) }
+                let apps = std.mem.replace(mut s.cfg.apps, [])
+                save_programs(mut s, apps)
+            } else { edit(mut s, list[i].1) }
+        }
+        .DropProgram(at) => {
+            if at >= s.cfg.apps.len() { return }
+            let _ = try s.cfg.apps.remove(at)
+            let apps = std.mem.replace(mut s.cfg.apps, [])
+            save_programs(mut s, apps)
+        }
+        .Query(q) => { s.query = q; s.shown = 40 }
+        .Word(w) => s.word = w
+        .Name(w) => s.name = w
+        .Body(w) => s.body = w
+        .Try(w) => s.trying = w
+        .AddWord => {
+            let w = s.word.trim()
+            if w.len() > 0 && !s.cfg.words.contains(w) {
+                let all = s.cfg.words.clone()
+                all.push(w)
+                edit(mut s, core.link.set("words", core.link.list(all)))
+            }
+            s.word = ""
+        }
+        .AddSnippet => {
+            let n = s.name.trim()
+            if n.is_empty() || s.body.trim().is_empty() { return }
+            edit(mut s, core.link.set("snippets.${core.link.quote(n)}", core.link.quote(s.body.replace("\\n", "\n"))))
+            s.name = ""
+            s.body = ""
+        }
+        .Copy(text, id) => { Pc.copy(text); s.copied = id; s.copied_for = 35 }
+        .More => s.shown += 100
+        .Confirm(what) => s.confirm = what
+        .Open(path) => Pc.open(path)
+        .Start => { let _ = Pc.start() }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, Pc } {
+        if Pc.init(400) != 0 { return 0 }
+        let s = State { data: "", cfg: core.config.Config {}, st: nothing(), wave: Vec.filled<f32>(BARS, 0.0) }
+        read_files(mut s)
+        look_around(mut s)
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        while r.next(mut s,
+            { s, mut sh =>
+                sh.window_with(ui.app.MAIN, "Lingual", ui.app.WindowSpec {
+                    kind: .Standard { initial_size: ui.app.Size.new(980.0, 680.0), min: .Some(ui.app.Size.new(820.0, 560.0)), toolbar: .Unified {} }
+                    theme: if s.light { .Light } else { .Dark }, capacity: 4096
+                })
+                // Only so that "Today" turns into "Yesterday" by itself.
+                sh.every("clock", std.time.millis(60000), .Tick)
+            },
+            { _, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) },
+        ) {
+            // Draws only when there is something new: idle, the window costs nothing.
+            Pc.frame()
+            let settling = s.silent > 0 && !s.old || s.copied_for > 0 || moving(s)
+            if settling || Pc.changed() != 0 { let _ = r.send(mut s, ui.app.MAIN, .Tick, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) }
+            r.set_idle_wait_ms(if s.live || settling { 40 } else { 100 })
+        }
+        0
+    }
+}

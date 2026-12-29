@@ -1,0 +1,36 @@
+/// When to record: a pure state machine over key presses.
+namespace core.session
+
+/// `since` is when the key went down; `locked` means a tap started it, so the next press stops it.
+@derive(Copy, Eq)
+pub enum Phase {
+    Idle
+    Recording { since: i64, locked: bool }
+}
+
+@derive(Copy, Eq)
+pub enum Do { Nothing, Start, Stop, Drop, Abort }
+
+pub fn press(p: Phase, at: i64, mode: core.config.Mode) -> (Phase, Do) {
+    match p {
+        .Idle => (.Recording { since: at, locked: mode is .Toggle }, .Start)
+        .Recording { .. } => (.Idle, .Stop)
+    }
+}
+
+pub fn release(p: Phase, at: i64, mode: core.config.Mode, hold_ms: u64) -> (Phase, Do) {
+    match p {
+        .Recording { since, locked } => {
+            if locked { return (p, .Nothing) }
+            if mode is .Hold || at - since >= hold_ms.to_i64() { return (.Idle, .Stop) }
+            (.Recording { since, locked: true }, .Nothing)
+        }
+        .Idle => (p, .Nothing)
+    }
+}
+
+/// Esc drops a recording; with none running it stops the transcription in progress.
+pub fn cancel(p: Phase, busy: bool) -> (Phase, Do) {
+    if p is .Recording { .. } { return (.Idle, .Drop) }
+    (p, if busy { .Abort } else { .Nothing })
+}

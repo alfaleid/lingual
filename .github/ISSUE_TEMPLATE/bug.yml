@@ -1,0 +1,13 @@
+name: Something went wrong
+description: A dictation that failed, a crash, or a program Lingual doesn't type into
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "What you did, what you expected, what you got." }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Windows version and graphics card, placeholder: "Windows 11 24H2, RTX 4070" }
+  - type: textarea
+    attributes:
+      label: The log
+      description: "Settings, Open data folder, log.txt. It holds timings and errors, never what you said."
+      render: text

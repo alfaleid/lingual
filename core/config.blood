@@ -1,0 +1,310 @@
+/// settings.toml: read leniently (a bad value keeps its default and is reported, never fatal).
+namespace core.config
+
+@derive(Copy, Eq)
+pub enum Mode { Auto, Hold, Toggle }
+@derive(Copy, Eq)
+pub enum Paste { Clipboard, Type, Copy }
+
+/// What to do differently in one program.
+pub struct App {
+    pub exe: str
+    pub paste: Option<Paste>
+    pub press_enter: Option<bool>
+    pub trailing_space: Option<bool>
+    pub language: Option<str>
+}
+
+pub struct Config {
+    pub hotkey: str = "ctrl+space"
+    pub cancel_key: str = "esc"
+    pub mode: Mode = .Auto
+    pub hold_ms: u64 = 300
+    pub language: str = "auto"
+    pub translate: bool = false
+    pub model: str = "cohere-nano"
+    pub cpu_only: bool = false
+    /// Where models come from; a mirror works too, since every file is checked against its hash.
+    pub model_host: str = "https://huggingface.co"
+    pub microphone: str = ""
+    pub keep_mic_open_s: u64 = 0
+    pub tail_ms: u64 = 80
+    pub paste: Paste = .Clipboard
+    pub trailing_space: bool = true
+    pub press_enter: bool = false
+    pub keep_on_clipboard: bool = false
+    pub remove_fillers: bool = true
+    pub spoken_commands: bool = true
+    pub overlay: str = "bottom"
+    pub history: bool = true
+    /// The window's look: auto follows Windows.
+    pub theme: str = "auto"
+    /// Free the model's memory after this many idle minutes; 0 keeps it ready.
+    pub unload_after_min: u64 = 0
+    pub words: Vec<str> = []
+    pub snippet_names: Vec<str> = []
+    pub snippet_texts: Vec<str> = []
+    pub apps: Vec<App> = []
+    /// Lines to show the user: what was wrong in the file.
+    pub problems: Vec<str> = []
+    /// The file isn't TOML at all, so nothing in it was read.
+    pub broken: bool = false
+}
+
+priv fn parse_paste(s: str) -> Option<Paste> {
+    if s == "clipboard" { .Some(.Clipboard) } else if s == "type" { .Some(.Type) } else if s == "copy" { .Some(.Copy) } else { .None }
+}
+
+pub fn parse(text: str) -> Config {
+    let c = Config {}
+    let doc = try { toml.parse(text)? } catch {
+        toml.Error { line, msg, .. } => {
+            c.problems.push("Line $line: $msg")
+            c.broken = true
+            return c
+        }
+    }
+    let .Table(entries) = doc else { return c }
+    for e in entries {
+        let k = e.key
+        let ok = true
+        match e.value {
+            .Str(s) => {
+                if k == "hotkey" { c.hotkey = s.clone(); ok = parse_keys(s).is_some() }
+                else if k == "cancel_key" { c.cancel_key = s.clone(); ok = parse_keys(s).is_some() }
+                else if k == "mode" {
+                    if s == "auto" { c.mode = .Auto } else if s == "hold" { c.mode = .Hold } else if s == "toggle" { c.mode = .Toggle } else { ok = false }
+                }
+                else if k == "language" { c.language = s.clone() }
+                else if k == "model" { c.model = s.clone() }
+                else if k == "processor" { c.cpu_only = s == "cpu"; ok = s == "cpu" || s == "auto" }
+                else if k == "model_host" { c.model_host = s.clone(); ok = s.starts_with("http") }
+                else if k == "microphone" { c.microphone = s.clone() }
+                else if k == "paste" { if parse_paste(s) is .Some(p) { c.paste = p } else { ok = false } }
+                else if k == "theme" { c.theme = s.clone(); ok = s == "auto" || s == "light" || s == "dark" }
+                else if k == "overlay" { c.overlay = s.clone(); ok = s == "bottom" || s == "top" || s == "off" }
+                else { ok = false }
+            }
+            .Bool(b) => {
+                if k == "translate" { c.translate = b }
+                else if k == "trailing_space" { c.trailing_space = b }
+                else if k == "press_enter" { c.press_enter = b }
+                else if k == "keep_on_clipboard" { c.keep_on_clipboard = b }
+                else if k == "remove_fillers" { c.remove_fillers = b }
+                else if k == "spoken_commands" { c.spoken_commands = b }
+                else if k == "history" { c.history = b }
+                else { ok = false }
+            }
+            .Int(n) => {
+                if n < 0 || n > 60000 { ok = false }
+                else if k == "hold_ms" { c.hold_ms = n.to_u64() }
+                else if k == "keep_mic_open_s" { c.keep_mic_open_s = n.to_u64() }
+                else if k == "unload_after_min" { c.unload_after_min = n.to_u64() }
+                else if k == "tail_ms" { c.tail_ms = n.to_u64() }
+                else { ok = false }
+            }
+            .Array(items) => {
+                if k == "words" {
+                    for x in items { if x is .Str(s) { if s.trim().len() > 0 { c.words.push(s.trim()) } } else { ok = false } }
+                } else if k == "app" {
+                    for x in items {
+                        if x.get_str("exe") is .Some(exe) {
+                            c.apps.push(App {
+                                exe,
+                                paste: if x.get_str("paste") is .Some(p) { parse_paste(p) } else { .None },
+                                press_enter: x.get_bool("press_enter"),
+                                trailing_space: x.get_bool("trailing_space"),
+                                language: x.get_str("language"),
+                            })
+                        } else { ok = false }
+                    }
+                } else { ok = false }
+            }
+            .Table(rows) => {
+                if k == "snippets" {
+                    for r in rows {
+                        if r.value is .Str(s) { c.snippet_names.push(r.key.clone()); c.snippet_texts.push(s.clone()) } else { ok = false }
+                    }
+                } else { ok = false }
+            }
+            _ => { ok = false }
+        }
+        if !ok { c.problems.push("Check \"$k\"") }
+    }
+    if parse_keys(c.hotkey).is_none() { c.hotkey = "ctrl+space" }
+    if parse_keys(c.cancel_key).is_none() { c.cancel_key = "esc" }
+    if c.overlay != "top" && c.overlay != "off" { c.overlay = "bottom" }
+    c
+}
+
+/// The settings once the program in front is known.
+pub struct Here {
+    pub paste: Paste
+    pub press_enter: bool
+    pub trailing_space: bool
+    pub language: str
+}
+
+pub fn here(c: Config, exe: str) -> Here {
+    let h = Here { paste: c.paste, press_enter: c.press_enter, trailing_space: c.trailing_space, language: c.language.clone() }
+    for a in c.apps {
+        if std.text.lower(a.exe) != std.text.lower(exe) { continue }
+        if a.paste is .Some(p) { h.paste = p }
+        if a.press_enter is .Some(b) { h.press_enter = b }
+        if a.trailing_space is .Some(b) { h.trailing_space = b }
+        if a.language is .Some(l) { h.language = l.clone() }
+    }
+    h
+}
+
+/// A Windows virtual-key code and its modifiers: 1 Ctrl, 2 Shift, 4 Alt, 8 Win.
+@derive(Copy, Eq)
+pub struct Keys {
+    pub vk: u32
+    pub mods: u32
+}
+
+pub fn parse_keys(s: str) -> Option<Keys> {
+    let mods: u32 = 0
+    let vk: u32 = 0
+    for part in std.text.lower(s).split("+") {
+        let p = part.trim()
+        if p == "ctrl" || p == "control" { mods = mods | 1 }
+        else if p == "shift" { mods = mods | 2 }
+        else if p == "alt" { mods = mods | 4 }
+        else if p == "win" || p == "windows" { mods = mods | 8 }
+        else {
+            if vk != 0 { return .None }
+            vk = key_code(p)
+            if vk == 0 { return .None }
+        }
+    }
+    // A bare letter or digit would make it impossible to type.
+    if vk == 0 || (mods & 13 == 0 && ((vk >= 0x30 && vk <= 0x5A) || vk == 0x20)) { return .None }
+    .Some(Keys { vk, mods })
+}
+
+/// The other way round, for showing a shortcut: ["Ctrl", "Space"].
+pub fn key_caps(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.lower(s).split("+") {
+        let p = part.trim()
+        let cap = ""
+        for c in p.chars() { if cap.is_empty() { cap.push(std.text.upper(std.text.from_scalar(c))) } else { std.text.push_scalar(mut cap, c) } }
+        let table: Vec<(str, str)> = [("rightctrl", "Right Ctrl"), ("rightalt", "Right Alt"), ("rightshift", "Right Shift"), ("capslock", "Caps Lock"), ("pageup", "Page Up"), ("pagedown", "Page Down"), ("scrolllock", "Scroll Lock")]
+        for row in table { if row.0 == p { cap = row.1.clone() } }
+        if cap.len() > 0 { out.push(cap) }
+    }
+    out
+}
+
+/// The settings text for a pressed shortcut, or None when it can't be one.
+pub fn key_text(vk: u32, mods: u32) -> Option<str> {
+    let s = ""
+    if mods & 1 != 0 { s.push("ctrl+") }
+    if mods & 2 != 0 { s.push("shift+") }
+    if mods & 4 != 0 { s.push("alt+") }
+    if mods & 8 != 0 { s.push("win+") }
+    if (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A) { s.push(std.text.lower(std.text.from_scalar(vk))) }
+    else if vk >= 0x70 && vk <= 0x87 { s.push("f${vk - 0x6F}") }
+    else {
+        let name = ""
+        for row in key_table() { if row.1 == vk && name.is_empty() { name = row.0.clone() } }
+        if name.is_empty() { return .None }
+        s.push(name)
+    }
+    if parse_keys(s).is_some() { .Some(s) } else { .None }
+}
+
+priv fn key_table() -> Vec<(str, u32)> {
+    [
+        ("space", 0x20), ("esc", 0x1B), ("escape", 0x1B), ("tab", 0x09), ("enter", 0x0D), ("backspace", 0x08),
+        ("capslock", 0x14), ("insert", 0x2D), ("delete", 0x2E), ("home", 0x24), ("end", 0x23),
+        ("pageup", 0x21), ("pagedown", 0x22), ("pause", 0x13), ("scrolllock", 0x91), ("menu", 0x5D),
+        ("rightctrl", 0xA3), ("rightalt", 0xA5), ("rightshift", 0xA1), ("`", 0xC0),
+    ]
+}
+
+priv fn key_code(p: str) -> u32 {
+    if p.len() == 1 {
+        let b = p.byte(0)
+        if b >= 'a' && b <= 'z' { return b.to_u32() - 32 }
+        if b >= '0' && b <= '9' { return b.to_u32() }
+    }
+    if p.starts_with("f") && p.len() <= 3 {
+        let n = std.num.parse_u64(p[1..p.len()]) ?? 0
+        if n >= 1 && n <= 24 { return 0x6F + n.to_u32() }
+    }
+    for row in key_table() { if row.0 == p { return row.1 } }
+    0
+}
+
+/// Written on first start.
+pub fn starter() -> str {
+"""
+# Lingual settings. Everything here is easier to change in the Lingual window.
+# After editing by hand: Settings, then Reload.
+
+# Shortcut: ctrl, shift, alt, win plus one key (a-z, 0-9, f1-f24, space, capslock, rightctrl ...).
+hotkey = "ctrl+space"
+cancel_key = "esc"
+# auto: hold to talk, or tap to start and tap to stop.  hold: only while held.  toggle: only taps.
+mode = "auto"
+hold_ms = 300
+
+# auto, or a code such as "fr" or "en". Setting one can improve accuracy.
+language = "auto"
+# Write English whatever you speak (Whisper models only).
+translate = false
+
+# cohere-nano, cohere-2, parakeet-v3, parakeet-ultra, parakeet-en, whisper-turbo,
+# or the full path of a .gguf or whisper .bin file.
+model = "cohere-nano"
+model_host = "https://huggingface.co"
+# auto uses the graphics card and falls back to the processor.  cpu never touches the graphics card.
+processor = "auto"
+
+# Free the model's memory after this many idle minutes. 0 keeps it ready, so no dictation has to wait.
+unload_after_min = 0
+
+# Part of the microphone's name. Empty: the Windows default.
+microphone = ""
+# Seconds the microphone stays open after a dictation. Above 0, the next one starts instantly and
+# keeps the quarter second before you pressed. Costs: the Windows mic icon stays on, and Bluetooth
+# headsets keep their lower sound quality for that long.
+keep_mic_open_s = 0
+# Keep recording this long after you let go, so the last syllable isn't cut.
+tail_ms = 80
+
+# clipboard: paste with Ctrl+V and give your clipboard back.  type: simulate typing.  copy: only copy.
+paste = "clipboard"
+trailing_space = true
+press_enter = false
+keep_on_clipboard = false
+
+remove_fillers = true
+# "New line", "new paragraph", "scratch that", "press enter" (also "nouvelle ligne", "nouveau paragraphe",
+# "efface ça", "appuie sur entrée"). Pause before and after.
+spoken_commands = true
+
+# bottom, top or off
+overlay = "bottom"
+# The Lingual window: auto, light or dark
+theme = "auto"
+# Keep transcripts (text only, never audio) in history.jsonl
+history = true
+
+# Names and terms to get right. Near misses are corrected, accents included.
+words = []
+
+# Say exactly the name, and the text is typed instead.
+[snippets]
+# "my signature" = "Best regards,\\nSam"
+
+# Different behaviour in one program:
+# [[app]]
+# exe = "WindowsTerminal.exe"
+# paste = "type"
+# trailing_space = false
+"""
+}

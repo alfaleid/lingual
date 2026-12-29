@@ -1,0 +1,7 @@
+*.blood linguist-language=Blood
+brand/demo.html linguist-vendored
+*.py linguist-vendored
+app/native/include/** linguist-vendored
+* text=auto eol=lf
+*.ico binary
+*.webp binary

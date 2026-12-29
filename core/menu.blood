@@ -1,0 +1,74 @@
+/// The tray menu, as the text the Windows layer draws.
+namespace core.menu
+
+pub const COPY_LAST: i64 = 4
+pub const AUTOSTART: i64 = 5
+pub const QUIT: i64 = 6
+pub const UNLOAD: i64 = 8
+pub const STOP_DOWNLOAD: i64 = 9
+pub const MIC_DEFAULT: i64 = 10
+pub const WINDOW: i64 = 11
+pub const MODELS: i64 = 100
+pub const LANGS: i64 = 200
+pub const MICS: i64 = 300
+
+pub fn langs() -> Vec<(str, str)> {
+    [("auto", "Auto"), ("fr", "Français"), ("en", "English"), ("es", "Español"), ("de", "Deutsch"), ("it", "Italiano"), ("pt", "Português"), ("ar", "العربية")]
+}
+
+/// The longer list for the window: everything the Cohere and Parakeet models speak.
+pub fn all_langs() -> Vec<(str, str)> {
+    [
+        ("auto", "Detect automatically"), ("fr", "Français"), ("en", "English"), ("ar", "Arabic"), ("bg", "Български"), ("cs", "Čeština"),
+        ("da", "Dansk"), ("de", "Deutsch"), ("el", "Ελληνικά"), ("es", "Español"), ("et", "Eesti"), ("fi", "Suomi"), ("hr", "Hrvatski"),
+        ("hu", "Magyar"), ("it", "Italiano"), ("ja", "日本語"), ("ko", "한국어"), ("lt", "Lietuvių"), ("lv", "Latviešu"), ("mt", "Malti"),
+        ("nl", "Nederlands"), ("pl", "Polski"), ("pt", "Português"), ("ro", "Română"), ("ru", "Русский"), ("sk", "Slovenčina"),
+        ("sl", "Slovenščina"), ("sv", "Svenska"), ("uk", "Українська"), ("vi", "Tiếng Việt"), ("zh", "中文"),
+    ]
+}
+
+pub struct View {
+    pub status: str
+    pub model: str
+    pub have: Vec<bool>
+    pub language: str
+    pub mics: Vec<str>
+    pub mic: str
+    pub autostart: bool
+    pub has_last: bool
+    pub downloading: bool
+}
+
+priv fn row(mut out: str, depth: u64, id: i64, flags: str, label: str) {
+    out.push("$depth\t$id\t$flags\t${label.replace("\t", " ").replace("\n", " ")}\n")
+}
+
+pub fn build(v: View) -> str {
+    let o = ""
+    row(mut o, 0, WINDOW, "", "Open Lingual")
+    row(mut o, 0, 0, "g", v.status)
+    if v.downloading { row(mut o, 0, STOP_DOWNLOAD, "", "Stop download") }
+    row(mut o, 0, 0, "-", "")
+    row(mut o, 0, 0, ">", "Model")
+    let ms = core.models.all()
+    for i in 0..ms.len() {
+        let size = if v.have[i] { "" } else { ", ${ms[i].mb} MB download" }
+        row(mut o, 1, MODELS + i.to_i64(), if ms[i].id == v.model { "c" } else { "" }, "${ms[i].label}$size")
+    }
+    row(mut o, 1, 0, "-", "")
+    row(mut o, 1, UNLOAD, "", "Free memory until next use")
+    row(mut o, 0, 0, ">", "Language")
+    let ls = langs()
+    for i in 0..ls.len() { row(mut o, 1, LANGS + i.to_i64(), if ls[i].0 == v.language { "c" } else { "" }, ls[i].1) }
+    row(mut o, 0, 0, ">", "Microphone")
+    row(mut o, 1, MIC_DEFAULT, if v.mic.is_empty() { "c" } else { "" }, "Windows default")
+    for i in 0..v.mics.len() {
+        row(mut o, 1, MICS + i.to_i64(), if v.mic.len() > 0 && std.text.lower(v.mics[i]).contains(std.text.lower(v.mic)) { "c" } else { "" }, v.mics[i])
+    }
+    row(mut o, 0, 0, "-", "")
+    row(mut o, 0, COPY_LAST, if v.has_last { "" } else { "g" }, "Copy last transcript")
+    row(mut o, 0, AUTOSTART, if v.autostart { "c" } else { "" }, "Start with Windows")
+    row(mut o, 0, 0, "-", "")
+    row(mut o, 0, QUIT, "", "Quit")
+    o
+}

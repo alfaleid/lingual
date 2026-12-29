@@ -1,0 +1,145 @@
+/// What's on screen while you dictate: which of its words are names worth spelling right.
+namespace core.screen
+
+/// How well one program can be read. Counts only: the text itself is never kept.
+@derive(std.Json)
+pub struct Seen {
+    pub exe: str
+    /// "document", "labels", "password", "admin", "off", or "" when nothing could be read.
+    pub how: str
+    pub chars: u64
+    pub names: u64
+    pub ms: u64
+    pub tries: u64
+    /// Whether the program says where the text cursor is.
+    pub caret: bool
+}
+
+/// Programs that are never read: password managers, and Lingual itself.
+pub fn off_limits(exe: str) -> bool {
+    let e = std.text.lower(exe)
+    let no: Vec<str> = ["lingual.exe", "lingualwindow", "localdict", "1password", "bitwarden", "keepass", "lastpass", "dashlane", "nordpass", "protonpass", "proton pass", "enpass", "roboform", "keeper", "credentialuibroker", "logonui"]
+    for n in no { if e.starts_with(n) { return true } }
+    false
+}
+
+/// Makes a result from what the reader sent: a line with how, ms, tries and caret, then the text.
+pub fn read(exe: str, payload: str) -> (Seen, Vec<str>) {
+    let nl = payload.find("\n") ?? payload.len()
+    let head = payload[0..nl].clone()
+    let f = head.split("\t")
+    let text = if nl < payload.len() { payload[nl + 1..payload.len()].clone() } else { "" }
+    let found = names(text, 100)
+    (Seen {
+        exe: exe.clone(), how: f[0].clone(), chars: count(std.text.trim(text)), names: found.len(),
+        ms: if f.len() > 1 { (std.text.parse_u64(f[1]) ?? 0) } else { 0 },
+        tries: if f.len() > 2 { (std.text.parse_u64(f[2]) ?? 0) } else { 0 },
+        caret: f.len() > 3 && f[3] == "1",
+    }, found)
+}
+
+/// Keeps one row per program: the reading with the most text, with the latest one's time.
+pub fn keep(mut list: Vec<Seen>, s: Seen) {
+    for i in 0..list.len() {
+        if list[i].exe != s.exe { continue }
+        let old = list[i]
+        if s.chars >= old.chars { list[i] = s.clone() }
+        else if s.chars > 0 { list[i] = Seen { exe: old.exe.clone(), how: old.how.clone(), chars: old.chars, names: old.names, ms: s.ms, tries: old.tries, caret: old.caret || s.caret } }
+        return
+    }
+    list.push(s.clone())
+}
+
+/// One line of the report: the program and numbers, never any text.
+pub fn line(s: Seen) -> str {
+    "${s.exe}\t${if s.how == "" { "nothing" } else { s.how }}\t${s.chars} characters\t${s.names} names\t${s.ms} ms\ttry ${s.tries}\t${if s.caret { "cursor" } else { "no cursor" }}"
+}
+
+/// The names in a stretch of text, most useful first: file and function names, then acronyms, then
+/// capitalised words that don't merely start a sentence. No doubles, at most `most`.
+pub fn names(text: str, most: u64) -> Vec<str> {
+    let code: Vec<str> = []
+    let short: Vec<str> = []
+    let proper: Vec<str> = []
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    let starts = true
+    for line in text.lines() {
+        starts = true
+        for tok in std.text.split_whitespace(line) {
+            let w = trim(tok)
+            let first = starts
+            starts = tok.ends_with(".") || tok.ends_with("!") || tok.ends_with("?") || tok.ends_with(":") || w.is_empty()
+            if w.len() < 2 || w.len() > 60 || seen.contains(w) { continue }
+            let k = kind(w)
+            if k == .Plain || (k == .Proper && first) { continue }
+            seen.insert(w.clone(), true)
+            match k { .Code => code.push(w), .Acronym => short.push(w), _ => proper.push(w) }
+        }
+    }
+    let out: Vec<str> = []
+    for list in [code, short, proper] { for w in list { if out.len() < most { out.push(w.clone()) } } }
+    out
+}
+
+@derive(Copy, Eq)
+priv enum Kind { Plain, Code, Acronym, Proper }
+
+priv fn trim(tok: str) -> str {
+    let marks = "()[]{}<>\"'`,;:!?*“”‘’«»…"
+    let s = tok.clone()
+    let again = true
+    while again && s.len() > 0 {
+        again = false
+        for m in marks.chars() {
+            let c = std.text.from_scalar(m)
+            if s.starts_with(c) { s = s[c.len()..s.len()].clone(); again = true }
+            if s.len() > 0 && s.ends_with(c) { s = s[0..s.len() - c.len()].clone(); again = true }
+        }
+        if s.ends_with(".") { s = s[0..s.len() - 1].clone(); again = true }
+    }
+    // "Marc's" and "l'Intact"
+    if s.ends_with("'s") || s.ends_with("’s") { s = s[0..s.rfind("s") ?? s.len()].clone(); s = trim(s) }
+    s
+}
+
+priv fn kind(w: str) -> Kind {
+    if w.contains("://") || w.contains("@") || w.starts_with("www.") { return .Plain }
+    let up: u64 = 0
+    let low: u64 = 0
+    let digits: u64 = 0
+    let joins: u64 = 0
+    let humps: u64 = 0
+    let others: u64 = 0
+    let was_low = false
+    let n: u64 = 0
+    let first_up = false
+    for c in w.chars() {
+        let l = core.words.is_low(c)
+        let u = core.words.is_up(c)
+        if u { up += 1; if was_low { humps += 1 } }
+        else if l { low += 1 }
+        else if c >= 48 && c <= 57 { digits += 1 }
+        else if c == 95 || c == 46 || c == 47 || c == 92 { joins += 1 }
+        else if c != 45 && c != 39 && c != 0x2019 { others += 1 }
+        if n == 0 { first_up = u }
+        was_low = l
+        n += 1
+    }
+    if others > 0 || up + low == 0 { return .Plain }
+    // words_tests.blood, readFiles, src/main.rs; but not "e.g" or "and/or", which are all short pieces.
+    if (joins > 0 && up + low + digits >= 5 && !plain_slash(w)) || humps > 0 { return .Code }
+    if up >= 2 && low == 0 && up + digits <= 6 { return .Acronym }
+    if first_up && low >= 2 { return .Proper }
+    .Plain
+}
+
+/// "and/or", "yes/no", "client/server": ordinary words with a slash between them.
+priv fn plain_slash(w: str) -> bool {
+    w.contains("/") && !w.contains(".") && !w.contains("_") && !w.starts_with("/") && w.split("/").len() == 2
+}
+
+priv fn count(t: str) -> u64 {
+    let n: u64 = 0
+    for _ in t.chars() { n += 1 }
+    n
+}

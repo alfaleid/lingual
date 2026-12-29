@@ -1,0 +1,12 @@
+/// Keeps brand/demo.html honest.
+namespace core.demo_tests
+test "the sentences of the demo on GitHub come out as shown, language left to the model" {
+    let c = core.config.parse("words = ['Kubernetes']\n[snippets]\n'my sign off' = \"Best regards,\\nSam\"\n")
+    let h = core.config.here(c, "x.exe")
+    let a = core.result.finish("Um, add a retry when the connection drops and log how long it took.", "", c, h)
+    assert a.text == "Add a retry when the connection drops and log how long it took. "
+    let b = core.result.finish("Euh, bonjour Marc. Nouvelle ligne. Le rapport est prêt, je te l'envoie avant midi.", "", c, h)
+    assert b.text == "Bonjour Marc.\nLe rapport est prêt, je te l'envoie avant midi. "
+    let d = core.result.finish("The cuber netes cluster is back up. Scratch that. The Cuber netes cluster is healthy again.", "", c, h)
+    assert d.text == "The Kubernetes cluster is healthy again. "
+}

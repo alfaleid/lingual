@@ -1,0 +1,221 @@
+/// Colours, type and the controls every page is made of.
+namespace gui
+
+@derive(Copy)
+struct Look {
+    dark: bool
+    bg: ui.Color
+    side: ui.Color
+    surface: ui.Color
+    raised: ui.Color
+    line: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    faint: ui.Color
+    /// The brand red: the mark, switches, progress.
+    accent: ui.Color
+    /// Main buttons, and what is written on them.
+    solid: ui.Color
+    on_solid: ui.Color
+    red: ui.Color
+    amber: ui.Color
+    green: ui.Color
+}
+
+priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+fn look(light: bool) -> Look {
+    if light {
+        Look {
+            dark: false, bg: c(0xF6F7F9), side: c(0xECEEF2), surface: c(0xFFFFFF), raised: c(0xEEF0F4), line: c(0xDFE3EA), text: c(0x16191F), muted: c(0x5D6573),
+            faint: c(0x7B8492), accent: c(0xE5122E), solid: c(0x1B1A1F), on_solid: c(0xFFFFFF), red: c(0xD93A2E), amber: c(0xA86200), green: c(0x1C8256),
+        }
+    } else {
+        Look {
+            dark: true, bg: c(0x15171C), side: c(0x101216), surface: c(0x1D2027), raised: c(0x282C35), line: c(0x2C313B), text: c(0xECEEF2), muted: c(0x9BA3B0),
+            faint: c(0x7B8493), accent: c(0xFF3D57), solid: c(0xF1F0F4), on_solid: c(0x141217), red: c(0xFF5A4D), amber: c(0xF2A63B), green: c(0x43C08A),
+        }
+    }
+}
+
+/// One line of text, as wide as it needs.
+fn say(mut v: ui.View<Msg>, key: str, text: str, pt: f32, face: u8, ink: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(ink) })
+    v.text(key, text, st)
+}
+
+/// Text that fills the width and wraps.
+fn para(mut v: ui.View<Msg>, key: str, text: str, pt: f32, face: u8, ink: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(ink) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+/// Cuts text that is wider than `w`, with an ellipsis.
+fn fit(mut v: ui.View<Msg>, text: str, pt: f32, face: u8, w: f32) -> str {
+    let font = ui.Font.sized(pt, face)
+    if v.measure_text(text, font) <= w { return text.clone() }
+    let out = ""
+    for ch in text.chars() {
+        let next = out.clone()
+        std.text.push_scalar(mut next, ch)
+        if v.measure_text("$next…", font) > w { break }
+        out = next
+    }
+    "${out.trim()}…"
+}
+
+@derive(Copy, Eq)
+enum Kind { Main, Plain, Quiet, Danger }
+
+fn button(mut v: ui.View<Msg>, key: str, label: str, kind: Kind, k: Look, move msg: Msg) {
+    let clear = ui.Color.clear()
+    let (bg, hover, ink, edge) = match kind {
+        .Main => (k.solid, k.solid.mix_srgb(k.on_solid, 0.14), k.on_solid, k.solid)
+        .Plain => (k.raised, k.raised.mix_srgb(k.text, 0.08), k.text, k.line)
+        .Quiet => (clear, k.raised, k.muted, clear)
+        .Danger => (k.red.with_alpha(0.14), k.red.with_alpha(0.24), k.red, clear)
+    }
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), pad: ui.Insets.xy(14.0, 6.0), radius: 8.0
+        bg: .Some(bg), hover_bg: .Some(hover), border_w: if kind is .Plain { 1.0 } else { 0.0 }, border: .Some(edge)
+        color: .Some(ink), hover_color: .Some(if kind is .Quiet { k.text } else { ink })
+    })
+    let w = v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 30.0
+    v.button_box(key, label, .Fixed { pt: w }, .Fixed { pt: 32.0 }, st, move msg)
+}
+
+/// A square button with a drawn icon; `label` is for screen readers.
+fn icon_button(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, ink: ui.Color, k: Look, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(k.raised) })
+    v.stack(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_click_label(label)
+        let mid = v.style(ui.Style { pad: ui.Insets.all(7.0) })
+        v.row("in", ui.Box { style: mid }) { mut v =>
+            v.decorative()
+            draw_icon(mut v, "i", icon, 16.0, ink)
+        }
+    }
+}
+
+fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, k: Look, move msg: Msg) {
+    let x = v.spring("$key.x", if on { 1.0 } else { 0.0 }, motion.SNAP)
+    let track = k.line.mix_srgb(k.muted, 0.35).mix_srgb(k.accent, ui.clamp01(x))
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(track) })
+    v.row(key, ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 22.0 }, style: st, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_click_label(label)
+        v.describe_switch(on)
+        v.spacer("gap", .Fixed { pt: 3.0 + 18.0 * ui.clamp01(x) }, .Fixed { pt: 1.0 })
+        let knob = v.style(ui.Style { corners: .Capsule, bg: .Some(c(0xFFFFFF)) })
+        v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob })
+    }
+}
+
+/// Two to four choices side by side. `cmds[i]` runs when `labels[i]` is picked.
+fn segments(mut v: ui.View<Msg>, key: str, labels: Vec<str>, cmds: Vec<str>, at: u64, k: Look) {
+    let st = v.style(ui.Style { radius: 9.0, bg: .Some(k.raised), pad: ui.Insets.all(3.0) })
+    v.row(key, ui.Box { w: .Hug, style: st, gap: 2.0 }) { mut v =>
+        for i in 0..labels.len() {
+            let on = i == at
+            let face = ui.FACE_MEDIUM
+            let bs = v.style(ui.Style {
+                font: ui.Font.aligned(12.5, face, .Center), radius: 7.0, pad: ui.Insets.xy(10.0, 4.0)
+                bg: .Some(if on { if k.dark { k.line.mix_srgb(k.muted, 0.28) } else { k.surface } } else { ui.Color.clear() })
+                hover_bg: .Some(if on { if k.dark { k.line.mix_srgb(k.muted, 0.28) } else { k.surface } } else { k.line.with_alpha(0.6) })
+                color: .Some(if on { k.text } else { k.muted }), hover_color: .Some(k.text)
+            })
+            let w = v.measure_text(labels[i], ui.Font.sized(12.5, face)) + 24.0
+            v.button_box(labels[i], labels[i], .Fixed { pt: w }, .Fixed { pt: 27.0 }, bs, .Edit(cmds[i].clone()))
+            v.describe_radio(on)
+        }
+    }
+}
+
+/// Shows the current choice; the list opens under it (see `picker`).
+fn chooser(mut v: ui.View<Msg>, key: str, current: str, what: Pick, k: Look) {
+    let w: f32 = 220.0
+    let label = fit(mut v, current, 13.0, ui.FACE_REGULAR, w - 44.0)
+    let st = v.style(ui.Style { radius: 8.0, bg: .Some(k.raised), hover_bg: .Some(k.raised.mix_srgb(k.text, 0.08)), border_w: 1.0, border: .Some(k.line), pad: ui.Insets { left: 12.0, top: 0.0, right: 10.0, bottom: 0.0 } })
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 32.0 }, style: st, align: .Center }) { mut v =>
+        v.on_click(.Pick(what, 0.0, 0.0, 0.0))
+        v.describe_click_label(current)
+        say(mut v, "t", label, 13.0, ui.FACE_REGULAR, k.text)
+        v.space()
+        draw_icon(mut v, "c", .Down, 12.0, k.muted)
+    }
+    v.on_input { move e => match e.kind {
+        .Down { .. } => .Send(.Pick(what, e.rect.x, e.rect.y + e.rect.h, e.rect.w))
+        _ => .Pass
+    } }
+}
+
+/// A text box. `label` is what it says while empty.
+fn field(mut v: ui.View<Msg>, key: str, label: str, value: str, w: ui.Sizing, k: Look, send: |move str| -> Msg) {
+    let st = v.style(ui.Style {
+        radius: 8.0, bg: .Some(if k.dark { k.side } else { k.surface }), border_w: 1.0, border: .Some(k.line), hover_border: .Some(k.faint), pressed_border: .Some(k.accent)
+        color: .Some(if value.is_empty() { k.faint } else { k.text }), caret_ink: .Some(k.accent), pad: ui.Insets.xy(12.0, 0.0), font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+    })
+    v.field(key, label, value, ui.FieldSpec { w, h: .Fixed { pt: 34.0 }, style: st }, send)
+}
+
+fn keycaps(mut v: ui.View<Msg>, key: str, hotkey: str, k: Look) {
+    v.row(key, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        for cap in core.config.key_caps(hotkey) {
+            let st = v.style(ui.Style { radius: 6.0, bg: .Some(k.raised), border_w: 1.0, border: .Some(k.line.mix_srgb(k.muted, 0.3)), pad: ui.Insets.xy(8.0, 0.0) })
+            v.row(cap, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, style: st }) { mut v => say(mut v, "t", cap, 12.0, ui.FACE_SEMIBOLD, k.text) }
+        }
+    }
+}
+
+fn bar(mut v: ui.View<Msg>, key: str, part: f32, k: Look) {
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(k.raised), clip_children: true })
+    let p = std.num.max<f32>(ui.clamp01(part), 0.001)
+    let cols: [ui.GridTrack; 2] = [.Fr { n: p }, .Fr { n: 1.001 - p }]
+    v.grid(key, ui.Box { h: .Fixed { pt: 6.0 }, style: st }, cols) { mut v =>
+        let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(k.accent) })
+        v.rect("fill", ui.Box { h: .Fixed { pt: 6.0 }, style: fill })
+        v.spacer("rest", .Fill, .Fixed { pt: 6.0 })
+    }
+}
+
+fn card_style(k: Look, pad: f32) -> ui.Style {
+    ui.Style { radius: 12.0, bg: .Some(k.surface), border_w: 1.0, border: .Some(k.line), pad: ui.Insets.all(pad) }
+}
+
+fn rule(mut v: ui.View<Msg>, key: str, k: Look) {
+    let st = v.style(ui.Style { bg: .Some(k.line) })
+    v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: st })
+}
+
+/// The top of a page.
+fn title(mut v: ui.View<Msg>, text: str, about: str, k: Look) {
+    v.col("title", ui.Box { gap: 4.0 }) { mut v =>
+        say(mut v, "t", text, 24.0, ui.FACE_SEMIBOLD, k.text)
+        v.describe_heading()
+        if about.len() > 0 { para(mut v, "a", about, 13.5, ui.FACE_REGULAR, k.muted) }
+    }
+}
+
+/// A named group of rows on one card.
+fn section(mut v: ui.View<Msg>, name: str, k: Look, body: |mut ui.View<Msg>| -> ()) {
+    v.col(name, ui.Box { gap: 8.0 }) { mut v =>
+        say(mut v, "name", name, 13.0, ui.FACE_SEMIBOLD, k.muted)
+        v.describe_heading()
+        let st = v.style(ui.Style { ..card_style(k, 0.0) })
+        v.col("card", ui.Box { style: st }) { mut v => body(mut v) }
+    }
+}
+
+/// One setting: what it is on the left, its control on the right.
+fn setting(mut v: ui.View<Msg>, name: str, about: str, first: bool, k: Look, control: |mut ui.View<Msg>| -> ()) {
+    if !first { rule(mut v, "$name.rule", k) }
+    let st = v.style(ui.Style { pad: ui.Insets.xy(18.0, 13.0) })
+    v.row(name, ui.Box { style: st, gap: 20.0, align: .Center, min_h: 58.0 }) { mut v =>
+        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+            say(mut v, "n", name, 14.0, ui.FACE_REGULAR, k.text)
+            if about.len() > 0 { para(mut v, "a", about, 12.5, ui.FACE_REGULAR, k.muted) }
+        }
+        control(mut v)
+    }
+}

@@ -1,0 +1,21 @@
+Package {
+    name: "app"
+    version: "0.4.0"
+    entry: "app.main"
+    caps: [.Env, .Fs]
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "toml", source: .Blood }
+    ]
+    windows: Windows { product: "Lingual", description: "Lingual: local dictation", icon: "native/lingual.ico" }
+    ffi: Ffi {
+        symbols: ["ld_*"]
+        common: Link { include_dirs: ["native/include"] }
+        windows: Link {
+            c_sources: ["native/ld_win.c"]
+            c_flags: ["-std=gnu17", "-O2", "-Wall", "-Wextra"]
+            libs: ["user32", "gdi32", "shell32", "ole32", "oleaut32", "advapi32", "winhttp", "bcrypt"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

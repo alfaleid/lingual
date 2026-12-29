@@ -1,0 +1,6 @@
+/// Everything Lingual decides, with no Windows in it: fully testable on any machine.
+Package {
+    name: "core"
+    caps: []
+    deps: [Dep { name: "toml", source: .Blood }]
+}

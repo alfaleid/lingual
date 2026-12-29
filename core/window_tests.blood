@@ -1,0 +1,66 @@
+namespace core.window
+
+test "shortcuts read and write the same way" {
+    let keys: Vec<str> = ["ctrl+space", "ctrl+shift+d", "f13", "alt+win+5", "rightctrl", "alt+`"]
+    for k in keys {
+        let .Some(p) = core.config.parse_keys(k) else { assert false; return }
+        assert core.config.key_text(p.vk, p.mods) == .Some(k.clone())
+    }
+    assert core.config.key_text(0x41, 0).is_none() && core.config.key_text(0xFF, 1).is_none()
+    let caps = core.config.key_caps("ctrl+rightalt+f5")
+    assert caps.len() == 3 && caps[0] == "Ctrl" && caps[1] == "Right Alt" && caps[2] == "F5"
+}
+
+test "changes keep comments, and lists survive the round trip" {
+    let t = core.config.starter()
+    let words: Vec<str> = ["Québec", "say \"hi\"", "C:\\x"]
+    let .Some(a) = core.link.apply(t, core.link.set("words", core.link.list(words))) else { assert false; return }
+    let .Some(b) = core.link.apply(a, core.link.set("snippets.${core.link.quote("my sig")}", core.link.quote("A\nB"))) else { assert false; return }
+    let .Some(c) = core.link.apply(b, core.link.set("trailing_space", "false")) else { assert false; return }
+    let g = core.config.parse(c)
+    assert g.problems.is_empty() && g.words == words && !g.trailing_space && g.snippet_texts[0] == "A\nB" && g.snippet_names[0] == "my sig"
+    assert c.contains("# Pause before and after") || c.contains("Pause before and after.")
+    let .Some(d) = core.link.apply(c, "del\tsnippets.${core.link.quote("my sig")}") else { assert false; return }
+    assert core.config.parse(d).snippet_names.is_empty()
+    assert core.link.apply("a = [", core.link.set("b", "1")).is_none() && core.link.apply(t, "nonsense").is_none()
+}
+
+test "per-program rules replace the old list, whichever way it was written" {
+    let t = "hold_ms = 250\n[[app]]\nexe = 'old.exe'\n[snippets]\n'a' = 'b'\n"
+    let c = core.config.parse(t)
+    c.apps.push(core.config.App { exe: "Code.exe", paste: .Some(.Type), press_enter: .None, trailing_space: .Some(false), language: .Some("fr") })
+    let .Some(x) = core.link.apply(t, "del\tapp") else { assert false; return }
+    let .Some(y) = core.link.apply(x, core.link.set("app", core.link.apps(c.apps))) else { assert false; return }
+    let g = core.config.parse(y)
+    assert g.problems.is_empty() && g.apps.len() == 2 && g.apps[0].exe == "old.exe" && g.hold_ms == 250 && g.snippet_names.len() == 1
+    let h = core.config.here(g, "code.exe")
+    assert h.paste is .Type && !h.trailing_space && h.language == "fr"
+}
+
+priv fn line(t: str, x: str) -> str {
+    std.json.encode(core.result.Entry { time: t.clone(), app: "slack.exe", lang: "fr", audio_ms: 6000, wait_ms: 200, text: x.clone(), raw: "" })
+}
+
+test "history: newest first, search ignores accents, one entry can go" {
+    let text = "${line("2026-12-27T10:00:00", "Réunion à midi")}\n{broken\n${line("2026-12-28T09:00:00", "un deux trois quatre")}\n"
+    let es = core.past.parse(text)
+    assert es.len() == 2 && es[0].text == "un deux trois quatre"
+    assert core.past.matches(es[1], "reunion A") && core.past.matches(es[1], "SLACK") && !core.past.matches(es[0], "midi")
+    let n = core.past.numbers(es, "2026-12-28")
+    assert n.words_today == 4 && n.words_all == 7 && n.wait_ms == 200 && n.pace == 35
+    assert core.past.parse(core.past.forget(text, "2026-12-28T09:00:00")).len() == 1
+}
+
+test "days read naturally" {
+    assert core.past.day("2026-12-28T01:00:00", "2026-12-28") == "Today"
+    assert core.past.day("2026-12-31T23:00:00", "2027-01-01") == "Yesterday"
+    assert core.past.day("2028-02-29T23:00:00", "2028-03-01") == "Yesterday"
+    assert core.past.day("2026-11-05T23:00:00", "2026-12-28") == "5 November" && core.past.day("2025-11-05T23:00:00", "2026-12-28") == "5 November 2025"
+    assert core.past.day("x", "2026-12-28") == ""
+}
+
+test "a status without a version is from an older program" {
+    assert core.link.version("") == "" && core.link.version("{\"rev\":1,\"state\":\"ready\"}") == ""
+    let now = core.link.Status { version: core.link.VERSION, rev: 1, state: "ready", note: "", model: "", fetching: "", percent: 0, have: [], mics: [], autostart: false, capturing: false, refused: "", error: "", checking: false, seen: [] }
+    assert core.link.version(std.json.encode(now)) == core.link.VERSION
+}

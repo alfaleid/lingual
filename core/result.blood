@@ -1,0 +1,35 @@
+/// From the engine's raw text to exactly what gets typed.
+namespace core.result
+
+pub struct Final {
+    pub text: str
+    pub enter: bool
+}
+
+pub fn finish(raw: str, lang: str, c: core.config.Config, h: core.config.Here) -> Final {
+    let said = raw.trim()
+    if core.words.snippet(said, c.snippet_names, c.snippet_texts) is .Some(body) {
+        return Final { text: body, enter: h.press_enter }
+    }
+    let t = if c.remove_fillers { core.words.tidy(said, if lang.len() > 0 { lang } else if h.language != "auto" { h.language } else { core.words.guess(said) }) } else { said }
+    t = core.words.fix_custom(t, c.words)
+    let enter = h.press_enter
+    if c.spoken_commands {
+        let s = core.words.commands(t)
+        if s.enter { enter = true }
+        t = s.text.clone()
+    }
+    if h.trailing_space && t.len() > 0 && !t.ends_with("\n") && !enter { t.push(" ") }
+    Final { text: t, enter }
+}
+
+@derive(std.Json)
+pub struct Entry {
+    pub time: str
+    pub app: str
+    pub lang: str
+    pub audio_ms: u64
+    pub wait_ms: u64
+    pub text: str
+    pub raw: str
+}

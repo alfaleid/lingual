@@ -1,0 +1,638 @@
+/// The five pages.
+namespace gui
+
+const SIDE: f32 = 204.0
+/// The strip you drag the window by. Must match BAR_PT in ld_gui.c.
+const BAR: f32 = 40.0
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let k = look(s.light)
+    let round = s.frame & 1 != 0
+    let root = v.style(ui.Style {
+        bg: .Some(k.bg), radius: if round { 12.0 } else { 0.0 }, clip_children: round
+        border_w: if round { 1.0 } else { 0.0 }, border: .Some(k.line.mix_srgb(k.muted, 0.25))
+    })
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.row("body", ui.Box { h: .Fill }) { mut v =>
+            sidebar(s, mut v, k)
+            v.col("main", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("bar", .Fill, .Fixed { pt: BAR })
+            v.scroll(match s.page { .Home => "home", .History => "history", .Models => "models", .Words => "words", .Settings => "settings" }, ui.Box { h: .Fill }) { mut v =>
+                let pad = v.style(ui.Style { pad: ui.Insets { left: 36.0, top: 6.0, right: 36.0, bottom: 40.0 } })
+                v.col("page", ui.Box { style: pad }) { mut v =>
+                    v.col("in", ui.Box { max_w: 780.0, gap: 24.0 }) { mut v =>
+                        match s.page {
+                            .Home => home(s, mut v, k)
+                            .History => history(s, mut v, k)
+                            .Models => models(s, mut v, k)
+                            .Words => words(s, mut v, k)
+                            .Settings => settings(s, mut v, k)
+                        }
+                    }
+                }
+            }
+            }
+        }
+        window_buttons(s, mut v, k)
+        if s.pick is .Some(p) { picker(s, mut v, k, p) }
+    }
+}
+
+/// Windows handles the clicks; this only draws the three buttons where it expects them.
+priv fn window_buttons(s: State, mut v: ui.View<Msg>, k: Look) {
+    let hot = s.frame >> 4
+    let full = s.frame & 2 != 0
+    v.row("buttons", ui.Box { h: .Fixed { pt: 32.0 }, justify: .End }) { mut v =>
+        v.decorative()
+        let icons: Vec<Icon> = [.Minimize, if full { .Restore } else { .Maximize }, .Cross]
+        for i in 0..3u64 {
+            v.row_ix(i, ui.Box { w: .Fixed { pt: 46.0 }, h: .Fixed { pt: 32.0 }, align: .End, justify: .Center }) { mut v =>
+                let on = hot == i.to_u32() + 1
+                let bg = if !on { ui.Color.clear() } else if i == 2 { c(0xD93A2E) } else { k.raised }
+                let st = v.style(ui.Style { radius: 7.0, bg: .Some(bg), pad: ui.Insets.zero() })
+                v.row("b", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 25.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+                    draw_icon(mut v, "i", icons[i], 12.0, if on && i == 2 { c(0xFFFFFF) } else if s.frame & 4 != 0 || on { k.muted.mix_srgb(k.text, 0.4) } else { k.faint })
+                }
+            }
+        }
+    }
+}
+
+priv fn sidebar(s: State, mut v: ui.View<Msg>, k: Look) {
+    let st = v.style(ui.Style { bg: .Some(k.side), pad: ui.Insets { left: 12.0, top: 22.0, right: 12.0, bottom: 14.0 } })
+    v.col("side", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 3.0, style: st }) { mut v =>
+        let head = v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 14.0 } })
+        v.row("brand", ui.Box { style: head, gap: 9.0, align: .Center }) { mut v =>
+            draw_mark(mut v, "m", 25.0, k.accent)
+            say(mut v, "n", "Lingual", 16.0, ui.FACE_SEMIBOLD, k.text)
+        }
+        let items: Vec<(str, Page, Icon)> = [("Home", .Home, .Home), ("History", .History, .History), ("Models", .Models, .Models), ("Words", .Words, .Words), ("Settings", .Settings, .Settings)]
+        for it in items {
+            let on = s.page == it.1
+            let ink = if on { k.text } else { k.muted }
+            let bs = v.style(ui.Style {
+                radius: 8.0, bg: .Some(if on { if k.dark { k.raised } else { k.surface } } else { ui.Color.clear() }), hover_bg: .Some(if on { if k.dark { k.raised } else { k.surface } } else { k.raised.with_alpha(0.55) })
+                pad: ui.Insets.xy(10.0, 0.0)
+            })
+            v.row(it.0, ui.Box { h: .Fixed { pt: 36.0 }, gap: 11.0, align: .Center, style: bs }) { mut v =>
+                v.on_click(.Go(it.1))
+                v.describe_click_label(it.0)
+                draw_icon(mut v, "i", it.2, 16.0, if on { k.accent } else { k.muted })
+                say(mut v, "t", it.0, 13.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, ink)
+            }
+        }
+        v.spacer("push", .Fill, .Fill)
+        let foot = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })
+        v.row("foot", ui.Box { style: foot, gap: 8.0, align: .Center }) { mut v =>
+            let dot = v.style(ui.Style { corners: .Capsule, bg: .Some(state_ink(s, k)) })
+            v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot })
+            let note = fit(mut v, short_state(s), 12.0, ui.FACE_REGULAR, SIDE - 60.0)
+            say(mut v, "t", note, 12.0, ui.FACE_REGULAR, k.muted)
+        }
+    }
+}
+
+priv fn state_ink(s: State, k: Look) -> ui.Color {
+    let t = s.st.state
+    if t == "recording" || t == "error" { k.red } else if t == "ready" { k.green } else if t == "working" || t == "loading" || t == "downloading" { k.amber } else { k.faint }
+}
+
+priv fn short_state(s: State) -> str {
+    let t = s.st.state
+    if s.old { "Needs a restart" } else if !s.running { "Not running" } else if t == "recording" { "Listening" } else if t == "working" { "Writing" } else if t == "ready" { model_name(s.st.model) }
+    else if t == "downloading" { "Downloading ${s.st.percent}%" } else if t == "loading" { "Loading the model" } else if t == "error" { "Needs attention" } else if !s.st.have.contains(s.st.model) && !core.models.is_path(s.st.model) { "No model yet" } else { "Resting" }
+}
+
+fn model_name(id: str) -> str {
+    if core.models.find(id) is .Some(m) { return m.name }
+    let cut = 0u64
+    for i in 0..id.len() { if id.byte(i) == '\\' || id.byte(i) == '/' { cut = i + 1 } }
+    id[cut..id.len()].clone()
+}
+
+/// "slack.exe" reads better as "Slack".
+fn program(exe: str) -> str {
+    let l = std.text.lower(exe)
+    if l == "lingualwindow.exe" || l == "localdictwindow.exe" { return "Lingual" }
+    let n = if l.ends_with(".exe") { exe[0..exe.len() - 4].clone() } else { exe.clone() }
+    let out = ""
+    for ch in n.chars() { if out.is_empty() { out.push(std.text.upper(std.text.from_scalar(ch))) } else { std.text.push_scalar(mut out, ch) } }
+    out
+}
+
+/// One decimal: 1240 ms is "1.2".
+priv fn tenths(ms: u64) -> str { "${(ms + 50) / 1000}.${(ms + 50) / 100 % 10}" }
+
+// ---------------------------------------------------------------- home
+
+priv fn home(s: State, mut v: ui.View<Msg>, k: Look) {
+    let t = s.st.state
+    let missing = s.running && s.st.fetching.is_empty() && !s.st.have.contains(s.st.model) && !core.models.is_path(s.st.model)
+    let rec = t == "recording"
+    let card = v.style(ui.Style { radius: 16.0, border: .Some(if rec { k.red.with_alpha(0.55) } else { k.line }), ..card_style(k, 26.0) })
+    v.col("hero", ui.Box { gap: 20.0, style: card }) { mut v =>
+        v.row("top", ui.Box { gap: 20.0, align: .Center }) { mut v =>
+            v.col("words", ui.Box { gap: 10.0 }) { mut v =>
+                let head = if s.old { "An older version is running" } else if !s.running { "Lingual isn't running" } else if missing { "One download to go" } else if rec { "Listening" } else if t == "working" { "Writing it down" }
+                    else if t == "loading" { "Loading the model" } else if t == "downloading" { "Downloading the speech model" } else if t == "error" { "Something needs fixing" } else { "Ready when you are" }
+                say(mut v, "state", head, 28.0, ui.FACE_SEMIBOLD, k.text)
+                v.describe_heading()
+                v.describe_live_polite()
+                if s.old { para(mut v, "sub", "Lingual was updated while it was open. Restart it to use this window.", 14.0, ui.FACE_REGULAR, k.muted) }
+                else if !s.running { para(mut v, "sub", "Start it to dictate into any program. It then waits quietly next to the clock.", 14.0, ui.FACE_REGULAR, k.muted) }
+                else if missing && s.st.error.len() > 0 { para(mut v, "sub", s.st.error, 14.0, ui.FACE_REGULAR, k.red) }
+                else if t == "downloading" {
+                    let mb = if core.models.find(s.st.fetching) is .Some(m) { m.mb } else { 0 }
+                    para(mut v, "sub", "${mb * s.st.percent / 100} of $mb MB. You can close this window; it carries on.", 14.0, ui.FACE_REGULAR, k.muted)
+                }
+                else if missing { para(mut v, "sub", "Lingual needs a speech model. After this, it works without internet and your voice never leaves this PC.", 14.0, ui.FACE_REGULAR, k.muted) }
+                else if s.st.error.len() > 0 { para(mut v, "sub", s.st.error, 14.0, ui.FACE_REGULAR, k.red) }
+                else {
+                    v.row("how", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        let verb = match s.cfg.mode { .Toggle => "Press", _ => if rec { "Press or let go of" } else { "Hold" } }
+                        say(mut v, "a", verb, 14.0, ui.FACE_REGULAR, k.muted)
+                        keycaps(mut v, "keys", s.cfg.hotkey, k)
+                        let after = if rec { "to finish, Esc to throw it away" } else { match s.cfg.mode {
+                            .Toggle => "to start, and again to finish"
+                            .Hold => "and talk, in any program"
+                            .Auto => "and talk, or tap to start and tap to finish"
+                        } }
+                        say(mut v, "b", after, 14.0, ui.FACE_REGULAR, k.muted)
+                    }
+                }
+            }
+            if !s.running { button(mut v, "go", if s.old { "Restart it" } else { "Start Lingual" }, .Main, k, .Start) }
+            else if missing {
+                let mb = if core.models.find(s.st.model) is .Some(m) { m.mb } else { 0 }
+                button(mut v, "get", "Download $mb MB", .Main, k, .Send("download\t${s.st.model}"))
+            }
+            else if t == "downloading" { button(mut v, "halt", "Stop", .Plain, k, .Send("stop-download")) }
+            else if rec { button(mut v, "stop", "Finish", .Danger, k, .Send("toggle")) }
+        }
+        if s.st.fetching.len() > 0 { bar(mut v, "progress", s.st.percent.to_f32() / 100.0, k) }
+        else { waveform(s, mut v, k) }
+    }
+
+    let n = core.past.numbers(s.past, s.now[0..std.num.min<u64>(s.now.len(), 10)])
+    v.row("stats", ui.Box { gap: 12.0 }) { mut v =>
+        tile(mut v, "Words today", "${n.words_today}", "", k)
+        tile(mut v, "Wait after you finish", if n.wait_ms > 0 { tenths(n.wait_ms) } else { "–" }, if n.wait_ms > 0 { "s" } else { "" }, k)
+        tile(mut v, "Your speaking pace", if n.pace > 0 { "${n.pace}" } else { "–" }, if n.pace > 0 { "words a minute" } else { "" }, k)
+    }
+
+    v.col("try", ui.Box { gap: 8.0 }) { mut v =>
+        say(mut v, "t", "Try it here", 13.0, ui.FACE_SEMIBOLD, k.muted)
+        field(mut v, "box", "Click here, then dictate", s.trying, .Fill, k) { move x => .Try(x) }
+    }
+
+    if s.past.len() > 0 {
+        v.col("last", ui.Box { gap: 8.0 }) { mut v =>
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                say(mut v, "t", "Latest", 13.0, ui.FACE_SEMIBOLD, k.muted)
+                v.space()
+                button(mut v, "all", "All history", .Quiet, k, .Go(.History))
+            }
+            let st = v.style(card_style(k, 0.0))
+            v.col("list", ui.Box { style: st }) { mut v =>
+                for i in 0..std.num.min<u64>(s.past.len(), 3) { entry(s, mut v, s.past[i], i == 0, k) }
+            }
+        }
+    }
+}
+
+/// The voice, drawn as it comes in. Quiet, it is a row of dots.
+priv fn waveform(s: State, mut v: ui.View<Msg>, k: Look) {
+    let h: f32 = 64.0
+    let ink = if s.st.state == "recording" { k.red } else { k.line.mix_srgb(k.muted, 0.35) }
+    v.row("wave", ui.Box { h: .Fixed { pt: h }, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.decorative()
+        for i in 0..BARS {
+            let age = 0.35 + 0.65 * i.to_f32() / BARS.to_f32()
+            let st = v.style(ui.Style { corners: .Capsule, bg: .Some(if s.wave[i] > 0.0 { ink.with_alpha(age) } else { ink }) })
+            v.row_ix(i, ui.Box { w: .Fixed { pt: 4.0 }, h: .Fixed { pt: 4.0 + s.wave[i] * (h - 4.0) }, style: st }) { _ => }
+        }
+    }
+}
+
+priv fn tile(mut v: ui.View<Msg>, name: str, value: str, unit: str, k: Look) {
+    let st = v.style(card_style(k, 16.0))
+    v.col(name, ui.Box { gap: 4.0, style: st }) { mut v =>
+        say(mut v, "n", name, 12.5, ui.FACE_REGULAR, k.muted)
+        v.row("v", ui.Box { gap: 6.0, align: .Baseline }) { mut v =>
+            say(mut v, "x", value, 26.0, ui.FACE_SEMIBOLD, k.text)
+            if unit.len() > 0 { say(mut v, "u", unit, 12.5, ui.FACE_REGULAR, k.muted) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- history
+
+/// One dictation: what was typed, where and when.
+priv fn entry(s: State, mut v: ui.View<Msg>, e: core.result.Entry, first: bool, k: Look) {
+    v.col(e.time, ui.Box {}) { mut v =>
+        if !first { rule(mut v, "rule", k) }
+        let st = v.style(ui.Style { pad: ui.Insets { left: 18.0, top: 12.0, right: 10.0, bottom: 12.0 } })
+        v.row("row", ui.Box { style: st, gap: 12.0 }) { mut v =>
+            v.col("words", ui.Box { gap: 5.0 }) { mut v =>
+                para(mut v, "t", e.text.trim(), 14.0, ui.FACE_REGULAR, k.text)
+                let clock = if e.time.len() >= 16 { e.time[11..16].clone() } else { "" }
+                let place = if e.app.len() > 0 { "  ·  ${program(e.app)}" } else { "" }
+                say(mut v, "m", "$clock$place  ·  ${tenths(e.audio_ms)} s of speech", 12.0, ui.FACE_REGULAR, k.faint)
+            }
+            v.row("do", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+                let done = s.copied == e.time
+                icon_button(mut v, "copy", "Copy", if done { .Check } else { .Copy }, if done { k.green } else { k.muted }, k, .Copy(e.text.trim(), e.time.clone()))
+                icon_button(mut v, "bin", "Delete", .Bin, k.muted, k, .Send("forget\t${e.time}"))
+            }
+        }
+    }
+}
+
+priv fn history(s: State, mut v: ui.View<Msg>, k: Look) {
+    title(mut v, "History", if s.cfg.history { "Every dictation, kept on this PC as text. The sound is only kept when a dictation fails." } else { "Off. Turn it on under Settings to keep new dictations." }, k)
+    if s.past.is_empty() {
+        para(mut v, "none", "Nothing here yet. Your next dictation will be the first.", 14.0, ui.FACE_REGULAR, k.muted)
+        return
+    }
+    v.row("find", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        field(mut v, "q", "Search what you said, or a program", s.query, .Fill, k) { move x => .Query(x) }
+        if s.confirm == "clear" { button(mut v, "yes", "Delete all ${s.past.len()}", .Danger, k, .Send("clear-history")) }
+        else { button(mut v, "clear", "Delete all", .Quiet, k, .Confirm("clear")) }
+    }
+    let found: Vec<u64> = []
+    for i in 0..s.past.len() { if core.past.matches(s.past[i], s.query) { found.push(i) } }
+    if found.is_empty() { para(mut v, "miss", "No match for “${s.query.trim()}”.", 14.0, ui.FACE_REGULAR, k.muted) }
+    let i: u64 = 0
+    while i < found.len() && i < s.shown {
+        let day = core.past.day(s.past[found[i]].time, s.now)
+        let to = i + 1
+        while to < found.len() && to < s.shown && core.past.day(s.past[found[to]].time, s.now) == day { to += 1 }
+        v.col(day, ui.Box { gap: 8.0 }) { mut v =>
+            say(mut v, "day", day, 13.0, ui.FACE_SEMIBOLD, k.muted)
+            v.describe_heading()
+            let st = v.style(card_style(k, 0.0))
+            v.col("list", ui.Box { style: st }) { mut v =>
+                for j in i..to { entry(s, mut v, s.past[found[j]], j == i, k) }
+            }
+        }
+        i = to
+    }
+    if found.len() > s.shown { button(mut v, "more", "Show older", .Plain, k, .More) }
+}
+
+// ---------------------------------------------------------------- models
+
+priv fn models(s: State, mut v: ui.View<Msg>, k: Look) {
+    title(mut v, "Models", "A model turns speech into text on this PC. Pick one that speaks your languages; you can switch at any time.", k)
+    if s.old || !s.running {
+        v.row("off", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+            para(mut v, "t", if s.old { "An older Lingual is still running, so nothing here can change yet." } else { "Lingual isn't running, so nothing here can change yet." }, 13.5, ui.FACE_REGULAR, k.text)
+            button(mut v, "go", if s.old { "Restart it" } else { "Start Lingual" }, .Main, k, .Start)
+        }
+    }
+    if s.unheard { para(mut v, "unheard", "That click didn't reach Lingual. Try again.", 13.5, ui.FACE_REGULAR, k.red) }
+    if s.st.error.len() > 0 { para(mut v, "wrong", s.st.error, 13.5, ui.FACE_REGULAR, k.red) }
+    if s.running && core.models.is_path(s.st.model) {
+        para(mut v, "own", "In use: your own file, ${model_name(s.st.model)}", 13.5, ui.FACE_REGULAR, k.text)
+    }
+    v.col("list", ui.Box { gap: 12.0 }) { mut v =>
+        for m in core.models.all() { model_card(s, mut v, m, k) }
+    }
+    para(mut v, "credit", "Mistakes are words wrong per 100 on the public FLEURS recordings; speed is seconds of speech written per second on a laptop graphics card. Both measured by the Handy project. Your PC will differ.", 12.0, ui.FACE_REGULAR, k.faint)
+}
+
+priv fn model_card(s: State, mut v: ui.View<Msg>, m: core.models.Model, k: Look) {
+    let used = s.cfg.model == m.id
+    let have = s.st.have.contains(m.id)
+    let fetching = s.st.fetching == m.id
+    let st = v.style(ui.Style { border: .Some(if used { k.accent.with_alpha(0.7) } else { k.line }), ..card_style(k, 18.0) })
+    v.col(m.id, ui.Box { gap: 14.0, style: st }) { mut v =>
+        v.row("top", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+            v.col("name", ui.Box { gap: 2.0 }) { mut v =>
+                say(mut v, "n", m.name, 16.0, ui.FACE_SEMIBOLD, k.text)
+                v.describe_heading()
+                para(mut v, "a", m.about, 13.0, ui.FACE_REGULAR, k.muted)
+            }
+            if fetching { button(mut v, "stop", "Stop", .Plain, k, .Send("stop-download")) }
+            else if used && have {
+                v.row("on", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                    draw_icon(mut v, "i", .Check, 14.0, k.green)
+                    say(mut v, "t", "In use", 13.0, ui.FACE_MEDIUM, k.green)
+                }
+            }
+            else if have { button(mut v, "use", "Use this", .Plain, k, .Edit(core.link.set("model", core.link.quote(m.id)))) }
+            else if s.running && s.st.fetching.is_empty() { button(mut v, "get", "Download ${m.mb} MB", if used { .Main } else { .Plain }, k, .Send("download\t${m.id}")) }
+        }
+        if fetching { bar(mut v, "p", s.st.percent.to_f32() / 100.0, k) }
+        v.row("facts", ui.Box { gap: 28.0 }) { mut v =>
+            fact(mut v, "Mistakes in French", if m.wrong_fr > 0 { "${m.wrong_fr / 10}.${m.wrong_fr % 10} in 100" } else { "Not spoken" }, k)
+            fact(mut v, "Mistakes in English", "${m.wrong_en / 10}.${m.wrong_en % 10} in 100", k)
+            fact(mut v, "Speed", "${m.speed}× real time", k)
+            fact(mut v, "Size", if m.mb >= 1000 { "${m.mb / 1000}.${m.mb % 1000 / 100} GB" } else { "${m.mb} MB" }, k)
+        }
+    }
+}
+
+priv fn fact(mut v: ui.View<Msg>, name: str, value: str, k: Look) {
+    v.col(name, ui.Box { gap: 2.0 }) { mut v =>
+        say(mut v, "n", name, 12.0, ui.FACE_REGULAR, k.faint)
+        say(mut v, "v", value, 13.5, ui.FACE_MEDIUM, k.text)
+    }
+}
+
+// ---------------------------------------------------------------- words
+
+priv fn words(s: State, mut v: ui.View<Msg>, k: Look) {
+    title(mut v, "Words", "Teach Lingual your names and shortcuts.", k)
+    v.col("mine", ui.Box { gap: 10.0 }) { mut v =>
+        say(mut v, "t", "Names and terms", 15.0, ui.FACE_SEMIBOLD, k.text)
+        v.describe_heading()
+        para(mut v, "a", "Near misses are corrected to these spellings, accents included.", 13.0, ui.FACE_REGULAR, k.muted)
+        v.row("add", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            field(mut v, "w", "Add a word, such as Kubernetes", s.word, .Fill, k) { move x => .Word(x) }
+            v.on_key(.Enter, ui.Mods {}, .AddWord)
+            button(mut v, "go", "Add", .Plain, k, .AddWord)
+        }
+        chips(s, mut v, k)
+    }
+    v.col("snips", ui.Box { gap: 10.0 }) { mut v =>
+        say(mut v, "t", "Snippets", 15.0, ui.FACE_SEMIBOLD, k.text)
+        v.describe_heading()
+        para(mut v, "a", "Say just the name, and the whole text is typed. Write \\n where a new line should go.", 13.0, ui.FACE_REGULAR, k.muted)
+        v.row("add", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            field(mut v, "n", "Say: my address", s.name, .Fixed { pt: 200.0 }, k) { move x => .Name(x) }
+            field(mut v, "b", "Type: 12 Main Street", s.body, .Fill, k) { move x => .Body(x) }
+            v.on_key(.Enter, ui.Mods {}, .AddSnippet)
+            button(mut v, "go", "Add", .Plain, k, .AddSnippet)
+        }
+        if s.cfg.snippet_names.len() > 0 {
+            let st = v.style(card_style(k, 0.0))
+            v.col("list", ui.Box { style: st }) { mut v =>
+                for i in 0..s.cfg.snippet_names.len() {
+                    let name = s.cfg.snippet_names[i]
+                    if i > 0 { rule(mut v, "$name.rule", k) }
+                    let rs = v.style(ui.Style { pad: ui.Insets { left: 18.0, top: 10.0, right: 10.0, bottom: 10.0 } })
+                    v.row(name, ui.Box { style: rs, gap: 14.0, align: .Center }) { mut v =>
+                        v.col("n", ui.Box { w: .Fixed { pt: 190.0 } }) { mut v => para(mut v, "t", name, 13.5, ui.FACE_MEDIUM, k.text) }
+                        para(mut v, "b", s.cfg.snippet_texts[i], 13.5, ui.FACE_REGULAR, k.muted)
+                        icon_button(mut v, "x", "Delete $name", .Bin, k.muted, k, .Edit("del\tsnippets.${core.link.quote(name)}"))
+                    }
+                }
+            }
+        }
+    }
+    section(mut v, "While you talk", k) { mut v =>
+        setting(mut v, "Spoken commands", "Say these with a short pause before and after", true, k) { mut v =>
+            switch(mut v, "s", "Spoken commands", s.cfg.spoken_commands, k, .Edit(core.link.set("spoken_commands", "${!s.cfg.spoken_commands}")))
+        }
+        if s.cfg.spoken_commands {
+            let st = v.style(ui.Style { pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 16.0 } })
+            v.col("table", ui.Box { style: st, gap: 6.0 }) { mut v =>
+                let rows: Vec<(str, str, str)> = [
+                    ("New line", "nouvelle ligne", "Starts a new line"), ("New paragraph", "nouveau paragraphe", "Leaves an empty line"),
+                    ("Scratch that", "efface ça", "Drops what you just said"), ("Press enter", "appuie sur entrée", "Sends the message"),
+                ]
+                for r in rows {
+                    v.row(r.0, ui.Box { gap: 14.0 }) { mut v =>
+                        v.col("a", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v => say(mut v, "t", r.0, 13.0, ui.FACE_MEDIUM, k.text) }
+                        v.col("b", ui.Box { w: .Fixed { pt: 150.0 } }) { mut v => say(mut v, "t", r.1, 13.0, ui.FACE_REGULAR, k.text) }
+                        say(mut v, "c", r.2, 13.0, ui.FACE_REGULAR, k.muted)
+                    }
+                }
+            }
+        }
+        setting(mut v, "Leave out fillers", "Drops “um”, “euh” and stuttered repeats", false, k) { mut v =>
+            switch(mut v, "s", "Leave out fillers", s.cfg.remove_fillers, k, .Edit(core.link.set("remove_fillers", "${!s.cfg.remove_fillers}")))
+        }
+    }
+}
+
+/// Words as chips that wrap onto as many lines as they need.
+priv fn chips(s: State, mut v: ui.View<Msg>, k: Look) {
+    // The narrowest the page gets. Asking for the real width would stop the page following a dragged edge.
+    let total: f32 = 540.0
+    let i: u64 = 0
+    let line: u64 = 0
+    v.col("chips", ui.Box { gap: 8.0 }) { mut v =>
+        while i < s.cfg.words.len() {
+            let from = i
+            let used: f32 = 0.0
+            while i < s.cfg.words.len() {
+                let w = std.num.min<f32>(v.measure_text(s.cfg.words[i], ui.Font.sized(13.0, ui.FACE_REGULAR)) + 46.0, total)
+                if i > from && used + w > total { break }
+                used += w + 8.0
+                i += 1
+            }
+            v.row_ix(line, ui.Box { gap: 8.0 }) { mut v =>
+                for j in from..i {
+                    let left = s.cfg.words.clone()
+                    let _ = try left.remove(j)
+                    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(k.raised), pad: ui.Insets { left: 12.0, top: 0.0, right: 3.0, bottom: 0.0 } })
+                    v.row_ix(j, ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, gap: 2.0, align: .Center, style: st }) { mut v =>
+                        let word = fit(mut v, s.cfg.words[j], 13.0, ui.FACE_REGULAR, total - 46.0)
+                        say(mut v, "t", word, 13.0, ui.FACE_REGULAR, k.text)
+                        let xs = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: .Some(k.line), pad: ui.Insets.all(6.0) })
+                        v.row("x", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, style: xs }) { mut v =>
+                            v.on_click(.Edit(core.link.set("words", core.link.list(left))))
+                            v.describe_click_label("Remove ${s.cfg.words[j]}")
+                            draw_icon(mut v, "i", .Cross, 12.0, k.muted)
+                        }
+                    }
+                }
+            }
+            line += 1
+        }
+    }
+}
+
+// ---------------------------------------------------------------- settings
+
+priv fn put(key: str, value: str) -> str { core.link.set(key, core.link.quote(value)) }
+
+/// A yes-or-no setting.
+priv fn flag(mut v: ui.View<Msg>, name: str, about: str, first: bool, key: str, on: bool, k: Look) {
+    setting(mut v, name, about, first, k) { mut v => switch(mut v, "s", name, on, k, .Edit(core.link.set(key, "${!on}"))) }
+}
+
+/// What the check found in one program, in words.
+priv fn sight(p: core.screen.Seen) -> str {
+    if p.how == "admin" { return "Runs as administrator, so Windows doesn't let other programs read it" }
+    if p.how == "password" { return "A password field was selected, so nothing was read" }
+    if p.how == "stuck" { return "Didn't answer in time" }
+    if p.how == "off" { return "Windows' accessibility service didn't start" }
+    if p.chars == 0 { return "Shows no text to other programs" }
+    "Read ${p.chars} characters in ${p.ms} ms${if p.caret { ", and knows where the cursor is" } else { "" }}"
+}
+
+priv fn settings(s: State, mut v: ui.View<Msg>, k: Look) {
+    let g = s.cfg
+    title(mut v, "Settings", "Changes apply right away.", k)
+    if s.st.error.len() > 0 && g.problems.is_empty() { para(mut v, "wrong", s.st.error, 13.5, ui.FACE_REGULAR, k.red) }
+    if g.problems.len() > 0 { para(mut v, "bad", "settings.toml: ${g.problems[0]}", 13.5, ui.FACE_REGULAR, k.red) }
+    section(mut v, "Talking", k) { mut v =>
+        setting(mut v, "Shortcut", if s.st.capturing { "Press the new shortcut now, or Esc to keep the old one" } else if s.st.refused.len() > 0 { s.st.refused } else { "Works in every program" }, true, k) { mut v =>
+            if s.st.capturing { button(mut v, "wait", "Press keys…", .Main, k, .Send("capture-off")) }
+            else {
+                v.row("now", ui.Box { w: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                    keycaps(mut v, "keys", g.hotkey, k)
+                    if s.running { button(mut v, "set", "Change", .Plain, k, .Send("capture")) }
+                }
+            }
+        }
+        setting(mut v, "How it works", match g.mode { .Auto => "Hold to talk, or tap to start and tap to finish", .Hold => "Listens only while you hold the keys", .Toggle => "Press to start, press again to finish" }, false, k) { mut v =>
+            segments(mut v, "s", ["Both", "Hold", "Tap"], [put("mode", "auto"), put("mode", "hold"), put("mode", "toggle")], match g.mode { .Auto => 0, .Hold => 1, .Toggle => 2 }, k)
+        }
+        setting(mut v, "Language", "Choosing one can avoid mix-ups in short dictations", false, k) { mut v => chooser(mut v, "s", chosen(s, .Language), .Language, k) }
+        setting(mut v, "Microphone", "", false, k) { mut v => chooser(mut v, "s", chosen(s, .Mic), .Mic, k) }
+        setting(mut v, "Keep the microphone ready", "Starts instantly, but Windows shows the microphone icon for that long", false, k) { mut v => chooser(mut v, "s", chosen(s, .KeepOpen), .KeepOpen, k) }
+        flag(mut v, "Write in English whatever I speak", "Whisper models only", false, "translate", g.translate, k)
+    }
+    section(mut v, "Writing", k) { mut v =>
+        setting(mut v, "Put the text in by", match g.paste { .Clipboard => "Fastest. Your clipboard is given back afterwards", .Type => "Slower, for programs that block pasting", .Copy => "Nothing is typed; paste it yourself" }, true, k) { mut v =>
+            segments(mut v, "s", ["Pasting", "Typing", "Copying only"], [put("paste", "clipboard"), put("paste", "type"), put("paste", "copy")], match g.paste { .Clipboard => 0, .Type => 1, .Copy => 2 }, k)
+        }
+        flag(mut v, "Add a space at the end", "So the next dictation doesn't stick to this one", false, "trailing_space", g.trailing_space, k)
+        flag(mut v, "Press Enter afterwards", "Sends chat messages by itself", false, "press_enter", g.press_enter, k)
+        flag(mut v, "Leave the text on the clipboard", "", false, "keep_on_clipboard", g.keep_on_clipboard, k)
+        for i in 0..g.apps.len() {
+            let a = g.apps[i]
+            setting(mut v, "In ${program(a.exe)}", a.exe, false, k) { mut v =>
+                v.row("s", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    chooser(mut v, "how", chosen(s, .How(i)), .How(i), k)
+                    icon_button(mut v, "x", "Remove", .Bin, k.muted, k, .DropProgram(i))
+                }
+            }
+        }
+        setting(mut v, "Different in one program", "Lists the programs you have dictated into", false, k) { mut v => chooser(mut v, "s", "Add a program", .Program, k) }
+    }
+    if s.running {
+        section(mut v, "Names on screen", k) { mut v =>
+            setting(mut v, "Check my programs", if s.st.checking { "Now click through the programs you dictate into. Give each one a few seconds, then come back here" } else { "Tests which programs Lingual could read names from, to spell them right. Nothing it reads is saved" }, true, k) { mut v =>
+                if s.st.checking { button(mut v, "stop", "Stop", .Main, k, .Send("check-stop")) } else { button(mut v, "go", "Start check", .Plain, k, .Send("check")) }
+            }
+            for p in s.st.seen {
+                setting(mut v, program(p.exe), sight(p), false, k) { mut v =>
+                    say(mut v, "n", if p.chars == 0 { "No" } else { "${p.names} names" }, 13.5, ui.FACE_SEMIBOLD, if p.chars == 0 { k.muted } else { k.text })
+                }
+            }
+        }
+    }
+    section(mut v, "This PC", k) { mut v =>
+        setting(mut v, "Run the model on", if g.cpu_only { "Never touches the graphics card" } else { "The graphics card when it can, else the processor" }, true, k) { mut v =>
+            segments(mut v, "s", ["Automatic", "Processor"], [put("processor", "auto"), put("processor", "cpu")], if g.cpu_only { 1 } else { 0 }, k)
+        }
+        setting(mut v, "Free the memory", "The next dictation then waits for the model to load", false, k) { mut v => chooser(mut v, "s", chosen(s, .Rest), .Rest, k) }
+        if s.running {
+            setting(mut v, "Start with Windows", "", false, k) { mut v => switch(mut v, "s", "Start with Windows", s.st.autostart, k, .Send("autostart")) }
+        }
+        setting(mut v, "Indicator while you talk", "", false, k) { mut v =>
+            segments(mut v, "s", ["Bottom", "Top", "Off"], [put("overlay", "bottom"), put("overlay", "top"), put("overlay", "off")], if g.overlay == "top" { 1 } else if g.overlay == "off" { 2 } else { 0 }, k)
+        }
+        setting(mut v, "Appearance", "", false, k) { mut v =>
+            segments(mut v, "s", ["Like Windows", "Light", "Dark"], [put("theme", "auto"), put("theme", "light"), put("theme", "dark")], if g.theme == "light" { 1 } else if g.theme == "dark" { 2 } else { 0 }, k)
+        }
+        flag(mut v, "Keep a history", "Text only, on this PC", false, "history", g.history, k)
+    }
+    v.row("files", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        button(mut v, "f", "Open settings file", .Plain, k, .Open("${s.data}\\settings.toml"))
+        button(mut v, "d", "Open data folder", .Plain, k, .Open(s.data.clone()))
+        button(mut v, "r", "Reload", .Plain, k, .Send("reload"))
+        v.space()
+        say(mut v, "v", "Lingual ${core.link.VERSION}", 12.0, ui.FACE_REGULAR, k.faint)
+    }
+}
+
+// ---------------------------------------------------------------- lists that open under a chooser
+
+/// What a list offers: the label, and the settings change behind it (or the program's name).
+fn options(s: State, p: Pick) -> Vec<(str, str)> {
+    let o: Vec<(str, str)> = []
+    match p {
+        .Language => { for l in core.menu.all_langs() { o.push((l.1.clone(), put("language", l.0))) } }
+        .Mic => {
+            o.push(("Windows default", put("microphone", "")))
+            for m in s.st.mics { o.push((m.clone(), put("microphone", m))) }
+        }
+        .KeepOpen => { o = [("Only while talking", core.link.set("keep_mic_open_s", "0")), ("For 30 seconds", core.link.set("keep_mic_open_s", "30")), ("For 5 minutes", core.link.set("keep_mic_open_s", "300")), ("For an hour", core.link.set("keep_mic_open_s", "3600"))] }
+        .Rest => { o = [("Never", core.link.set("unload_after_min", "0")), ("After 5 minutes", core.link.set("unload_after_min", "5")), ("After 15 minutes", core.link.set("unload_after_min", "15")), ("After an hour", core.link.set("unload_after_min", "60"))] }
+        .How(_) => { o = [("Pasting", ""), ("Typing", ""), ("Copying only", "")] }
+        .Program => {
+            let seen: Vec<str> = []
+            for a in s.cfg.apps { seen.push(std.text.lower(a.exe)) }
+            for e in s.past {
+                let l = std.text.lower(e.app)
+                if l.len() > 0 && !seen.contains(l) && o.len() < 30 { o.push((program(e.app), e.app.clone())); seen.push(l) }
+            }
+        }
+    }
+    o
+}
+
+/// The label of the choice in force.
+fn chosen(s: State, p: Pick) -> str {
+    match p {
+        .Language => { for l in core.menu.all_langs() { if l.0 == s.cfg.language { return l.1.clone() } }; s.cfg.language.clone() }
+        .Mic => {
+            if s.cfg.microphone.is_empty() { return "Windows default" }
+            for m in s.st.mics { if std.text.lower(m).contains(std.text.lower(s.cfg.microphone)) { return m.clone() } }
+            "${s.cfg.microphone} (not connected)"
+        }
+        .KeepOpen => match s.cfg.keep_mic_open_s { 0 => "Only while talking", 30 => "For 30 seconds", 300 => "For 5 minutes", 3600 => "For an hour", n => "For $n seconds" }
+        .Rest => match s.cfg.unload_after_min { 0 => "Never", 5 => "After 5 minutes", 15 => "After 15 minutes", 60 => "After an hour", n => "After $n minutes" }
+        .How(i) => { if i < s.cfg.apps.len() && s.cfg.apps[i].paste is .Some(m) { match m { .Clipboard => "Pasting", .Type => "Typing", .Copy => "Copying only" } } else { "As everywhere else" } }
+        .Program => ""
+    }
+}
+
+priv fn picker(s: State, mut v: ui.View<Msg>, k: Look, p: Pick) {
+    let list = options(s, p)
+    let now = chosen(s, p)
+    let vp = ui.Size { w: v.width(), h: v.height() }
+    let row_h: f32 = 32.0
+    let tall = std.num.min<f32>(std.num.max<u64>(list.len(), 1).to_f32() * row_h + 12.0, 330.0)
+    let w = std.num.max<f32>(s.pick_w, 220.0)
+    let x = std.num.max<f32>(8.0, std.num.min<f32>(s.pick_x, vp.w - w - 8.0))
+    let below = s.pick_y + 4.0
+    let y = if below + tall <= vp.h - 8.0 { below } else { std.num.max<f32>(8.0, s.pick_y - 36.0 - tall) }
+    let over = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
+    v.stack("picker", ui.Box { h: .Fill, style: over }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .ClosePick)
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("away", ui.Box { h: .Fill, style: clear })
+        v.on_click(.ClosePick)
+        v.decorative()
+        v.col("place", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("y", .Fixed { pt: 1.0 }, .Fixed { pt: y })
+            v.row("line", ui.Box {}) { mut v =>
+                v.spacer("x", .Fixed { pt: x }, .Fixed { pt: 1.0 })
+                let st = v.style(ui.Style {
+                    overlay: true, blocks_input: true, radius: 10.0, bg: .Some(k.surface.mix_srgb(k.raised, if k.dark { 0.6 } else { 0.0 })), border_w: 1.0
+                    border: .Some(k.line.mix_srgb(k.muted, 0.25)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.3, clip_children: true
+                })
+                v.col("panel", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: tall }, style: st }) { mut v =>
+                    v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+                        let pad = v.style(ui.Style { pad: ui.Insets.all(5.0) })
+                        v.col("rows", ui.Box { style: pad }) { mut v =>
+                            if list.is_empty() {
+                                let rs = v.style(ui.Style { pad: ui.Insets.xy(9.0, 0.0) })
+                                v.row("none", ui.Box { h: .Fixed { pt: row_h }, align: .Center, style: rs }) { mut v => say(mut v, "t", "Dictate into a program first", 13.0, ui.FACE_REGULAR, k.muted) }
+                            }
+                            for i in 0..list.len() {
+                                let on = list[i].0 == now
+                                let rs = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(k.line), pad: ui.Insets.xy(9.0, 0.0) })
+                                v.row_ix(i, ui.Box { h: .Fixed { pt: row_h }, align: .Center, style: rs }) { mut v =>
+                                    v.on_click(.Choose(i))
+                                    v.describe_click_label(list[i].0)
+                                    let label = fit(mut v, list[i].0, 13.0, ui.FACE_REGULAR, w - 56.0)
+                                    say(mut v, "t", label, 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, k.text)
+                                    v.space()
+                                    if on { draw_icon(mut v, "c", .Check, 13.0, k.accent) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

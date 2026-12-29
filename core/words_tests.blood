@@ -1,0 +1,61 @@
+namespace core.words
+
+test "accents and case fold away" {
+    assert fold("QUÉBEC") == "quebec" && fold("cœur d’Été") == "coeur d'ete"
+}
+
+test "custom words: near misses, split words and accents" {
+    let terms: Vec<str> = ["Nordeko", "Kubernetes", "Québec", "AI"]
+    assert fix_custom("I work at nordiko, using cuber netes.", terms) == "I work at Nordeko, using Kubernetes."
+    assert fix_custom("chez Nor deko au quebec", terms) == "chez Nordeko au Québec"
+    assert fix_custom("a bit of ai", terms) == "a bit of AI"
+    assert fix_custom("Je l'ai vu a Montréal", terms) == "Je l'ai vu a Montréal"
+}
+
+test "a pause keeps two words apart" {
+    assert fix_custom("nor, deko", ["Nordeko"]) == "nor, deko"
+}
+
+test "fillers go, in the right language only" {
+    assert tidy("Um, so I think, uh, it works.", "en") == "So I think, it works."
+    assert tidy("Euh, je pense que euh ça marche.", "fr") == "Je pense que ça marche."
+    assert tidy("um dia", "pt") == "um dia"
+    assert tidy("It works, um. Next one.", "en") == "It works. Next one."
+}
+
+test "stutters collapse from three on" {
+    assert tidy("I I I I think", "en") == "I think"
+    assert tidy("that that is fine", "en") == "that that is fine"
+    assert tidy("no no no, stop", "en") == "no, stop"
+}
+
+test "commands need a pause around them" {
+    assert commands("Hello Bob. New line. How are you?").text == "Hello Bob.\nHow are you?"
+    assert commands("start a new line of code").text == "start a new line of code"
+    assert commands("Bonjour, nouveau paragraphe, merci").text == "Bonjour\n\nMerci"
+    assert commands("wrong thing. Scratch that. Right thing.").text == "Right thing."
+    let s = commands("ls minus la. Press enter.")
+    assert s.enter && s.text == "ls minus la."
+    assert !commands("press enter. Then wait.").enter
+}
+
+test "snippets match the whole phrase" {
+    let names: Vec<str> = ["my address", "signature"]
+    let bodies: Vec<str> = ["1 Main St", "Sam"]
+    assert snippet("My address.", names, bodies) is .Some(a) && a == "1 Main St"
+    assert snippet("my address is long", names, bodies) is .None
+}
+
+test "tidy never adds words" (seed: u64, mut t: std.Tape) {
+    let pool: Vec<str> = ["um", "a", "b.", "uh,", "c", "c", "Euh", "d?"]
+    let s = ""
+    for i in 0..t.pick(12) { if i > 0 { s.push(" ") }; s.push(pool[t.pick(8)]) }
+    assert tidy(s, "en").split(" ").len() <= s.split(" ").len()
+}
+
+test "a model that doesn't name the language still loses its hesitations" {
+    assert guess("Um, add a retry when the connection drops and log how long it took.") == "en"
+    assert guess("Euh, bonjour Marc, le rapport est prêt.") == "fr"
+    assert guess("Kubernetes") == ""
+    assert guess("Eu quero um carro novo que não seja caro") != "en"
+}

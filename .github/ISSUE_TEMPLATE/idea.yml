@@ -1,0 +1,6 @@
+name: Idea
+description: Something Lingual should do
+body:
+  - type: textarea
+    attributes: { label: What you want to do, description: "The situation, more than the solution." }
+    validations: { required: true }

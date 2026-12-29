@@ -1,0 +1,80 @@
+/// What the background program tells the window, as JSON in shared memory.
+namespace core.link
+
+/// Both programs must match; an older one still running is replaced.
+pub const VERSION: str = "0.4.0"
+
+@derive(std.Json)
+pub struct Status {
+    pub version: str
+    /// Goes up when settings or history change on disk.
+    pub rev: u64
+    /// off, loading, ready, recording, working, downloading, error
+    pub state: str
+    pub note: str
+    pub model: str
+    /// The model being downloaded, if any.
+    pub fetching: str
+    pub percent: u64
+    /// Ids of the models on this PC.
+    pub have: Vec<str>
+    pub mics: Vec<str>
+    pub autostart: bool
+    pub capturing: bool
+    /// Why the last key press can't be a shortcut.
+    pub refused: str
+    /// The last thing that went wrong, for the window to show.
+    pub error: str
+    /// While "Check my programs" runs, and what it found so far.
+    pub checking: bool
+    pub seen: Vec<core.screen.Seen>
+}
+
+/// The version behind a status text; "" when it's from before versions were sent.
+pub fn version(text: str) -> str {
+    if (try std.json.decode<Status>(text)).ok() is .Some(s) { return s.version.clone() }
+    ""
+}
+
+/// A settings change: "set", the key, and the new value as TOML.
+pub fn set(key: str, value: str) -> str { "set\t$key\t$value" }
+
+/// Applies one change to the text of settings.toml, comments kept.
+pub fn apply(text: str, cmd: str) -> Option<str> {
+    let set = cmd.starts_with("set\t")
+    if !set && !cmd.starts_with("del\t") { return .None }
+    let rest = cmd[4..cmd.len()].clone()
+    let cut = if set { rest.find("\t") ?? 0 } else { rest.len() }
+    if cut == 0 { return .None }
+    let key = rest[0..cut].clone()
+    if !set { return (try toml.delete_path_with(text, key, true, .V1_1)).ok() }
+    let value = rest[cut + 1..rest.len()].clone()
+    (try toml.set_value_with(text, key, value, .V1_1)).ok()
+}
+
+/// A TOML string, and a TOML list of them.
+pub fn quote(s: str) -> str { toml.format_toml_string(s) }
+
+pub fn list(items: Vec<str>) -> str {
+    let o = "["
+    for i in 0..items.len() { if i > 0 { o.push(", ") }; o.push(quote(items[i])) }
+    o.push("]")
+    o
+}
+
+/// The whole per-program list as one TOML value.
+pub fn apps(list: Vec<core.config.App>) -> str {
+    let o = "["
+    for i in 0..list.len() {
+        let a = list[i]
+        if i > 0 { o.push(", ") }
+        o.push("{ exe = ${quote(a.exe)}")
+        if a.paste is .Some(p) { o.push(", paste = \"${match p { .Clipboard => "clipboard", .Type => "type", .Copy => "copy" }}\"") }
+        if a.press_enter is .Some(b) { o.push(", press_enter = $b") }
+        if a.trailing_space is .Some(b) { o.push(", trailing_space = $b") }
+        if a.language is .Some(l) { o.push(", language = ${quote(l)}") }
+        o.push(" }")
+    }
+    o.push("]")
+    o
+}

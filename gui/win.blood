@@ -1,0 +1,27 @@
+/// The Windows calls in native/ld_gui.c.
+namespace gui
+
+extern service Pc {
+    fn init(version: u32) -> i32 = "lg_init"
+    fn frame() = "lg_frame"
+    fn look() -> u32 = "lg_look"
+    fn status(mut out: [u8], mut level: f32, mut live: u32) -> u64 = "lg_status"
+    fn changed() -> i32 = "lg_changed"
+    fn running() -> i32 = "lg_running"
+    fn send(text: [u8]) -> i32 = "lg_send"
+    fn copy(text: [u8]) = "lg_copy"
+    fn open(path: [u8]) = "lg_open"
+    fn start() -> i32 = "lg_start"
+    fn info(what: u32, mut out: [u8]) -> u64 = "lg_info"
+    fn light() -> i32 = "lg_light"
+}
+
+const INFO_DIR: u32 = 0
+const INFO_ROAMING: u32 = 1
+const INFO_TIME: u32 = 4
+
+priv fn info(what: u32) -> str needs { Pc } {
+    let b = Vec.filled<u8>(4096, 0)
+    let n = Pc.info(what, mut b.items.slice_mut(0, 4096))
+    std.text.from_utf8_lossy(b.view_of()[0..n])
+}

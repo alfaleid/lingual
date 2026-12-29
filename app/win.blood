@@ -1,0 +1,78 @@
+/// The Windows layer (native/ld_win.c), exactly as C declares it.
+namespace app
+
+pub extern service Win {
+    fn init() -> i32 = "ld_init"
+    fn init_headless() = "ld_init_headless"
+    fn shutdown() = "ld_shutdown"
+    fn next_event(timeout_ms: u32, mut a: i64, mut out: [u8], mut len: u64) -> i32 = "ld_next_event"
+    fn hotkey(vk: u32, mods: u32, cancel_vk: u32) = "ld_hotkey"
+    fn cancel_key(on: i32) = "ld_cancel_key"
+    fn mic_config(name: [u8], keep_open_ms: u32, tail_ms: u32) = "ld_mic_config"
+    fn list_mics(mut out: [u8]) -> u64 = "ld_list_mics"
+    fn rec_start() = "ld_rec_start"
+    fn rec_stop(mut opened_ms: u64) -> u64 = "ld_rec_stop"
+    fn load_wav(path: [u8]) -> u64 = "ld_load_wav"
+    fn save_wav(path: [u8]) -> i32 = "ld_save_wav"
+    fn model_load(path: [u8], cpu_only: i32) = "ld_model_load"
+    fn model_unload() = "ld_model_unload"
+    fn transcribe(lang: [u8], vocab: [u8], translate: i32) = "ld_transcribe"
+    fn abort() = "ld_abort"
+    fn download(url: [u8], dest: [u8], sha: [u8]) -> i32 = "ld_download"
+    fn download_stop() = "ld_download_stop"
+    fn paste(text: [u8], method: u32, submit: i32, keep: i32) = "ld_paste"
+    fn overlay(state: u32, text: [u8]) = "ld_overlay"
+    fn overlay_config(on: i32, top: i32) = "ld_overlay_config"
+    fn tray(state: u32, tip: [u8], menu: [u8]) = "ld_tray"
+    fn send_command(text: [u8]) -> i32 = "ld_send_command"
+    fn other_status(mut out: [u8]) -> u64 = "ld_other_status"
+    fn replace() -> i32 = "ld_replace"
+    fn info(what: u32, mut out: [u8]) -> u64 = "ld_info"
+    fn now_ms() -> i64 = "ld_now_ms"
+    fn status(text: [u8]) = "ld_status"
+    fn capture_key(on: i32) = "ld_capture_key"
+    fn see(tries: u32) -> i32 = "ld_see"
+    fn front() -> i64 = "ld_front"
+    fn move_dir(from: [u8], to: [u8]) -> i32 = "ld_move_dir"
+    fn run(name: [u8]) -> i32 = "ld_run"
+    fn tell(text: [u8]) = "ld_tell"
+    fn open(path: [u8]) = "ld_open"
+    fn autostart(set: u32) -> i32 = "ld_autostart"
+    fn print(text: [u8]) = "ld_print"
+    fn append(path: [u8], text: [u8]) -> i32 = "ld_append"
+}
+
+/// Event kinds, in the order of the C enum.
+const EV_KEY_DOWN: i32 = 1
+const EV_KEY_UP: i32 = 2
+const EV_CANCEL: i32 = 3
+const EV_MENU: i32 = 4
+const EV_TEXT: i32 = 5
+const EV_MODEL: i32 = 6
+const EV_DL_PROGRESS: i32 = 7
+const EV_DL_DONE: i32 = 8
+const EV_PASTED: i32 = 9
+const EV_MIC_ERROR: i32 = 10
+const EV_COMMAND: i32 = 11
+const EV_CAPTURED: i32 = 12
+const EV_SEEN: i32 = 13
+
+const OV_HIDE: u32 = 0
+const OV_REC: u32 = 1
+const OV_WORK: u32 = 2
+const OV_MSG: u32 = 3
+const OV_INFO: u32 = 4
+
+/// What the info call can tell.
+const INFO_DIR: u32 = 0
+const INFO_ROAMING: u32 = 1
+const INFO_LOCAL: u32 = 2
+const INFO_PROFILE: u32 = 3
+const INFO_TIME: u32 = 4
+const INFO_APP: u32 = 5
+
+priv fn info(what: u32) -> str needs { Win } {
+    let b = Vec.filled<u8>(4096, 0)
+    let n = Win.info(what, mut b.items.slice_mut(0, 4096))
+    std.text.from_utf8_lossy(b.view_of()[0..n])
+}

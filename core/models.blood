@@ -1,0 +1,51 @@
+/// The speech models Lingual can fetch. Sizes and hashes are the publisher's.
+namespace core.models
+
+pub struct Model {
+    pub id: str
+    pub label: str
+    pub repo: str
+    pub rev: str
+    pub file: str
+    pub mb: u64
+    pub sha: str
+    /// Words wrong per thousand in French and English, and seconds of speech per second, on Handy's
+    /// published test (FLEURS, Q8, laptop graphics). 0 when it doesn't speak the language.
+    pub wrong_fr: u64 = 0
+    pub wrong_en: u64 = 0
+    pub speed: u64 = 0
+    pub name: str = ""
+    pub about: str = ""
+}
+
+pub fn all() -> Vec<Model> {
+    [
+        Model { id: "cohere-nano", wrong_fr: 49, wrong_en: 41, speed: 31, name: "Cohere 2 Nano", about: "The best balance for French and English. 14 languages.", label: "Cohere 2 Nano (fast, 14 languages)", repo: "cohere-transcribe-2.0-nano-gguf", rev: "e964315c3683c5c767418452ccce0819f455ac11", file: "cohere-transcribe-2.0-nano-Q8_0.gguf", mb: 528, sha: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89" },
+        Model { id: "cohere-2", wrong_fr: 37, wrong_en: 33, speed: 9, name: "Cohere 2", about: "Fewest mistakes, slower. 14 languages.", label: "Cohere 2 (most accurate, 14 languages)", repo: "cohere-transcribe-2.0-gguf", rev: "c5ee570b152bafdede71a08da15a10526d889209", file: "cohere-transcribe-2.0-Q8_0.gguf", mb: 2352, sha: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca" },
+        Model { id: "parakeet-v3", wrong_fr: 53, wrong_en: 48, speed: 25, name: "Parakeet v3", about: "25 European languages.", label: "Parakeet v3 (fast, 25 languages)", repo: "parakeet-tdt-0.6b-v3-gguf", rev: "85ac09ea12fc4b1112fa76810059364bc6adc9de", file: "parakeet-tdt-0.6b-v3-Q8_0.gguf", mb: 740, sha: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7" },
+        Model { id: "parakeet-ultra", wrong_fr: 47, wrong_en: 43, speed: 23, name: "Parakeet Ultra", about: "A more accurate Parakeet. 25 languages.", label: "Parakeet Ultra (fast, 25 languages)", repo: "parakeet-ultra-gguf", rev: "39eeb55181f0d354fd934f06e92fd8d5037fed8e", file: "parakeet-ultra-Q8_0.gguf", mb: 740, sha: "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59" },
+        Model { id: "parakeet-en", wrong_fr: 0, wrong_en: 40, speed: 25, name: "Parakeet Unified", about: "English only.", label: "Parakeet Unified (English only)", repo: "parakeet-unified-en-0.6b-gguf", rev: "7e948f21b7bdbac698d3318db9d350f1096f3b6c", file: "parakeet-unified-en-0.6b-Q8_0.gguf", mb: 731, sha: "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795" },
+        Model { id: "whisper-turbo", wrong_fr: 55, wrong_en: 44, speed: 3, name: "Whisper Turbo", about: "100 languages, but slow.", label: "Whisper Large v3 Turbo (100 languages)", repo: "whisper-large-v3-turbo-gguf", rev: "18ada752005f5fddef499256f9a458d0b37a203a", file: "whisper-large-v3-turbo-Q8_0.gguf", mb: 886, sha: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220" },
+    ]
+}
+
+pub fn find(id: str) -> Option<Model> {
+    for m in move all() { if m.id == id { return .Some(m) } }
+    .None
+}
+
+pub fn url(m: Model, host: str) -> str { "$host/handy-computer/${m.repo}/resolve/${m.rev}/${m.file}" }
+
+/// Where a copy may already be: our folder first, then Handy's and Hugging Face's, to spare a download.
+pub fn places(m: Model, ours: str, roaming: str, profile: str) -> Vec<str> {
+    [
+        "$ours\\${m.file}",
+        "$roaming\\com.pais.handy\\models\\${m.file}",
+        "$profile\\.cache\\huggingface\\hub\\models--handy-computer--${m.repo}\\snapshots\\${m.rev}\\${m.file}",
+    ]
+}
+
+pub fn is_path(id: str) -> bool {
+    let l = std.text.lower(id)
+    l.ends_with(".gguf") || l.ends_with(".bin")
+}

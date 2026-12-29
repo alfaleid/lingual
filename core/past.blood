@@ -1,0 +1,89 @@
+/// Reading history.jsonl: search, days and the numbers on the home page.
+namespace core.past
+
+/// Newest first. Damaged lines are skipped.
+pub fn parse(text: str) -> Vec<core.result.Entry> {
+    let out: Vec<core.result.Entry> = []
+    let lines = text.lines()
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        if lines[i].is_empty() { continue }
+        if (try std.json.decode<core.result.Entry>(lines[i])).ok() is .Some(e) { out.push(move e) }
+    }
+    out
+}
+
+pub fn matches(e: core.result.Entry, query: str) -> bool {
+    let q = core.words.fold(query.trim())
+    q.is_empty() || core.words.fold(e.text).contains(q) || core.words.fold(e.app).contains(q)
+}
+
+/// The file without one entry.
+pub fn forget(text: str, time: str) -> str {
+    let out = ""
+    let done = false
+    for l in text.lines() {
+        if !done && l.contains("\"time\":${std.json.encode(time)}") { done = true; continue }
+        if l.len() > 0 { out.push(l); out.push("\n") }
+    }
+    out
+}
+
+priv fn count_words(s: str) -> u64 {
+    let n: u64 = 0
+    for w in std.text.split_whitespace(s) { if w.len() > 0 { n += 1 } }
+    n
+}
+
+@derive(Copy)
+pub struct Numbers {
+    pub words_today: u64 = 0
+    pub words_all: u64 = 0
+    /// Median milliseconds from letting go to the text being ready, over the last 50.
+    pub wait_ms: u64 = 0
+    /// Words spoken per minute of audio, over the last 50.
+    pub pace: u64 = 0
+}
+
+pub fn numbers(es: Vec<core.result.Entry>, today: str) -> Numbers {
+    let n = Numbers {}
+    let waits: Vec<u64> = []
+    let words: u64 = 0
+    let ms: u64 = 0
+    for e in es {
+        let w = count_words(e.text)
+        n.words_all += w
+        if e.time.starts_with(today) { n.words_today += w }
+        if waits.len() < 50 { waits.push(e.wait_ms); words += w; ms += e.audio_ms }
+    }
+    if waits.len() > 0 { waits.sort(); n.wait_ms = waits[waits.len() / 2] }
+    if ms > 0 { n.pace = words * 60000 / ms }
+    n
+}
+
+/// "2026-12-28T02:44:10" on "2026-12-28" is "Today"; the day before is "Yesterday"; else "26 December".
+pub fn day(time: str, today: str) -> str {
+    if time.len() < 10 || today.len() < 10 { return "" }
+    let d = time[0..10].clone()
+    if d == today[0..10] { return "Today" }
+    let a = days(d)
+    let b = days(today)
+    if a + 1 == b { return "Yesterday" }
+    let names: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    let m = std.num.parse_u64(d[5..7]) ?? 1
+    let dd = std.num.parse_u64(d[8..10]) ?? 1
+    if m < 1 || m > 12 { return d }
+    let year = if d[0..4] == today[0..4] { "" } else { " ${d[0..4]}" }
+    "$dd ${names[m - 1]}$year"
+}
+
+/// Days since a fixed point, enough to compare neighbours across months and years.
+priv fn days(d: str) -> u64 {
+    let y = std.num.parse_u64(d[0..4]) ?? 0
+    let m = std.num.parse_u64(d[5..7]) ?? 1
+    let dd = std.num.parse_u64(d[8..10]) ?? 1
+    let yy = if m <= 2 { y + 399 } else { y + 400 }
+    let mm = if m <= 2 { m + 9 } else { m - 3 }
+    yy * 365 + yy / 4 - yy / 100 + yy / 400 + (mm * 153 + 2) / 5 + dd
+}

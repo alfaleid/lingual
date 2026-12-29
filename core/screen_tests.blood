@@ -1,0 +1,54 @@
+namespace core.screen
+
+test "names: code first, then acronyms, then proper names" {
+    let t = "Hello Marc, I changed words_tests.blood and readFiles() for the eSIM team.\nThe ticket from Desjardins mentions LTE and src/main.rs. Ask Sophie Tremblay."
+    let n = names(t, 100)
+    let want: Vec<str> = ["words_tests.blood", "readFiles", "eSIM", "src/main.rs", "LTE", "Marc", "Desjardins", "Sophie", "Tremblay"]
+    assert n == want
+    assert names(t, 2).len() == 2
+}
+
+test "ordinary text has no names" {
+    let t = "The report is done. We can send it before noon, e.g. today and/or tomorrow.\nBonjour, le rapport est terminé. Il est prêt : 12 pages, 3.5 cm.\nSee https://example.com/a_b or write to a_b@example.com"
+    assert names(t, 100).is_empty()
+}
+
+test "accents and quotes" {
+    let n = names("appelle «Québec» et Éric, puis Marc's file (Müller)", 100)
+    let want: Vec<str> = ["Québec", "Éric", "Marc", "Müller"]
+    assert n == want
+}
+
+test "a reading becomes counts, and the report holds no text" {
+    let r = read("claude.exe", "document\t42\t2\t1\nAsk Sophie about words_tests.blood")
+    assert r.0.how == "document"
+    assert r.0.ms == 42
+    assert r.0.tries == 2
+    assert r.0.caret
+    assert r.0.names == 2
+    assert line(r.0) == "claude.exe\tdocument\t34 characters\t2 names\t42 ms\ttry 2\tcursor"
+    let none = read("x.exe", "\t3\t3\t0\n")
+    assert none.0.chars == 0
+    assert none.1.is_empty()
+}
+
+test "one row per program, the fullest reading, the latest time" {
+    let l: Vec<Seen> = []
+    keep(mut l, read("a.exe", "\t900\t3\t0\n").0)
+    keep(mut l, read("a.exe", "document\t80\t1\t1\nHi Marc").0)
+    keep(mut l, read("a.exe", "document\t20\t1\t0\nHi").0)
+    keep(mut l, read("b.exe", "labels\t5\t1\t0\nHi").0)
+    assert l.len() == 2
+    assert l[0].names == 1
+    assert l[0].ms == 20
+    assert l[0].caret
+}
+
+test "password managers and Lingual are off limits" {
+    assert off_limits("KeePassXC.exe")
+    assert off_limits("1Password.exe")
+    assert off_limits("LingualWindow.exe")
+    assert off_limits("Lingual.exe")
+    assert !off_limits("lingualeo.exe")
+    assert !off_limits("claude.exe")
+}

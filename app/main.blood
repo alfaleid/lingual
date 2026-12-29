@@ -1,0 +1,571 @@
+/// Lingual: hold a key, talk, and the words appear where you were typing.
+namespace app
+
+/// A dictation on its way: where it goes and when you let go of the key.
+struct Pending {
+    exe: str
+    audio_ms: u64
+    opened_ms: u64
+    at: i64
+}
+
+struct App {
+    cfg: core.config.Config
+    data: str
+    models: str
+    settings: str
+    phase: core.session.Phase = .Idle
+    pending: Vec<Pending> = []
+    exe: str = ""
+    /// Loading or loaded, so a recording may be queued behind it.
+    model_on: bool = false
+    model_ready: bool = false
+    model_note: str = "Starting"
+    fetching: Option<str> = .None
+    percent: i64 = 0
+    last: str = ""
+    /// The tray menu as last built, so redrawing the icon costs nothing.
+    menu: str = ""
+    have: Vec<str> = []
+    mics: Vec<str> = []
+    autostart: bool = false
+    /// Goes up when settings.toml or history.jsonl changes, so the window rereads them.
+    rev: u64 = 1
+    error: str = ""
+    capturing: bool = false
+    refused: str = ""
+    used_at: i64 = 0
+    /// "Check my programs": until when it runs, the window in front and since when, and the last reading.
+    check_until: i64 = 0
+    check_front: i64 = 0
+    check_since: i64 = 0
+    check_asked: i64 = 0
+    check_exe: str = ""
+    seen: Vec<core.screen.Seen> = []
+    quit: bool = false
+}
+
+priv fn log(a: App, line: str) needs { Win } {
+    let _ = Win.append("${a.data}\\log.txt", "${info(INFO_TIME)}  $line\n")
+}
+
+priv fn refresh(mut a: App) needs { Win, std.sys.Fs } {
+    let have: Vec<bool> = []
+    a.have = []
+    for m in core.models.all() {
+        let here = locate(a, m.id).is_some()
+        have.push(here)
+        if here { a.have.push(m.id.clone()) }
+    }
+    a.autostart = Win.autostart(2) != 0
+    let b = Vec.filled<u8>(8192, 0)
+    let n = Win.list_mics(mut b.items.slice_mut(0, 8192))
+    let mics: Vec<str> = []
+    for l in std.text.from_utf8_lossy(b.view_of()[0..n]).lines() { if l.len() > 0 { mics.push(l.clone()) } }
+    a.mics = mics.clone()
+    a.menu = core.menu.build(core.menu.View {
+        status: a.model_note.clone(), model: a.cfg.model.clone(), have, language: a.cfg.language.clone(), mics,
+        mic: a.cfg.microphone.clone(), autostart: a.autostart, has_last: a.last.len() > 0, downloading: a.fetching.is_some(),
+    })
+    paint(a)
+}
+
+/// Icon colours: blue ready, red recording, orange working, grey not ready.
+priv fn paint(a: App) needs { Win } {
+    let state: u32 = if a.phase is .Recording { .. } { 1 } else if a.pending.len() > 0 { 2 } else if a.model_on { 0 } else { 3 }
+    Win.tray(state, "Lingual: ${a.model_note}", a.menu)
+    publish(a)
+}
+
+/// Tells the window how things stand.
+priv fn publish(a: App) needs { Win } {
+    let state = if a.phase is .Recording { .. } { "recording" }
+        else if a.pending.len() > 0 { "working" }
+        else if a.fetching.is_some() { "downloading" }
+        else if a.model_ready { "ready" }
+        else if a.model_on { "loading" }
+        else if a.error.len() > 0 { "error" }
+        else { "off" }
+    Win.status(std.json.encode(core.link.Status {
+        version: core.link.VERSION, rev: a.rev, state, note: a.model_note.clone(), model: a.cfg.model.clone(), fetching: a.fetching.clone().unwrap_or(""),
+        percent: if a.percent > 0 { a.percent.to_u64() } else { 0 }, have: a.have.clone(), mics: a.mics.clone(), autostart: a.autostart,
+        capturing: a.capturing, refused: a.refused.clone(), error: a.error.clone(), checking: a.check_until > 0, seen: a.seen.clone(),
+    }))
+}
+
+/// Something went wrong: on the overlay now, and in the window until the next success.
+priv fn trouble(mut a: App, text: str) needs { Win } {
+    a.error = text.clone()
+    Win.overlay(OV_MSG, text)
+}
+
+/// The model's file on this PC, if there is one.
+priv fn locate(a: App, id: str) -> Option<str> needs { Win, std.sys.Fs } {
+    if core.models.is_path(id) { return if std.sys.Fs.exists(id) ?? false { .Some(id.clone()) } else { .None } }
+    let .Some(m) = core.models.find(id) else { return .None }
+    for p in core.models.places(m, a.models, info(INFO_ROAMING), info(INFO_PROFILE)) {
+        if std.sys.Fs.exists(p) ?? false { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn load_model(mut a: App) needs { Win, std.sys.Fs } {
+    if locate(a, a.cfg.model) is .Some(path) {
+        a.model_on = true
+        a.model_ready = false
+        a.model_note = "Loading ${a.cfg.model}"
+        Win.model_load(path, if a.cfg.cpu_only { 1 } else { 0 })
+    } else {
+        a.model_on = false
+        a.model_ready = false
+        a.model_note = "No speech model yet"
+    }
+}
+
+priv fn offer(mut a: App, id: str) needs { Win, std.sys.Fs } {
+    if a.fetching.is_some() { return }
+    let .Some(m) = core.models.find(id) else {
+        Win.overlay(OV_MSG, "Model not found: $id")
+        return
+    }
+    let _ = std.sys.Fs.make_dir_all(a.models) ?? ()
+    if Win.download(core.models.url(m, a.cfg.model_host), "${a.models}\\${m.file}", m.sha) != 0 {
+        a.fetching = .Some(id.clone())
+        a.percent = 0
+        a.error = ""
+        a.model_note = "Downloading $id"
+    }
+}
+
+priv fn apply(mut a: App) needs { Win } {
+    let k = core.config.parse_keys(a.cfg.hotkey).unwrap_or(core.config.Keys { vk: 0x20, mods: 1 })
+    let c = core.config.parse_keys(a.cfg.cancel_key).unwrap_or(core.config.Keys { vk: 0x1B, mods: 0 })
+    Win.hotkey(k.vk, k.mods, c.vk)
+    let keep = if a.cfg.keep_mic_open_s > 3600 { 3600000 } else { a.cfg.keep_mic_open_s * 1000 }
+    Win.mic_config(a.cfg.microphone, keep.to_u32(), a.cfg.tail_ms.to_u32())
+    Win.overlay_config(if a.cfg.overlay == "off" { 0 } else { 1 }, if a.cfg.overlay == "top" { 1 } else { 0 })
+}
+
+priv fn reload(mut a: App) needs { Win, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(a.settings) ?? ""
+    let next = core.config.parse(text)
+    a.rev += 1
+    let other = next.model != a.cfg.model
+    let swap = next.model != a.cfg.model || next.cpu_only != a.cfg.cpu_only || !a.model_on
+    if next.problems.len() > 0 {
+        trouble(mut a, "Settings: ${next.problems[0]}")
+        for p in next.problems { log(a, "settings: $p") }
+    }
+    // A typo while editing must not throw away what works now.
+    if next.broken { publish(a); return }
+    a.cfg = next
+    apply(mut a)
+    if swap { load_model(mut a) }
+    // The window has the download button.
+    if other && !a.model_on { show_window(a) }
+    refresh(mut a)
+}
+
+/// Changes one line of settings.toml and leaves your comments alone.
+priv fn set(mut a: App, key: str, value: str) needs { Win, std.sys.Fs } {
+    change(mut a, core.link.set(key, core.link.quote(value)))
+}
+
+/// Applies a change from the menu or the window. Only this program writes the file.
+priv fn change(mut a: App, cmd: str) needs { Win, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(a.settings) ?? core.config.starter()
+    let .Some(next) = core.link.apply(text, cmd) else {
+        trouble(mut a, "settings.toml has a mistake in it. Fix it, then try again")
+        publish(a)
+        return
+    }
+    let _ = std.sys.write_text(a.settings, next) ?? ()
+    reload(mut a)
+}
+
+priv fn act(mut a: App, step: (core.session.Phase, core.session.Do)) needs { Win, std.sys.Fs } {
+    match step.1 {
+        .Nothing => { a.phase = step.0 }
+        .Start => {
+            if !a.model_on {
+                if a.fetching.is_some() { Win.overlay(OV_INFO, "Still downloading the model, ${a.percent}%"); return }
+                load_model(mut a)
+                if !a.model_on { show_window(a); return }
+            }
+            a.phase = step.0
+            a.error = ""
+            Win.rec_start()
+            a.exe = info(INFO_APP)
+            Win.cancel_key(1)
+            Win.overlay(OV_REC, "")
+        }
+        .Stop => {
+            a.phase = step.0
+            let at = Win.now_ms()
+            Win.overlay(OV_WORK, "")
+            let opened: u64 = 0
+            let ms = Win.rec_stop(mut opened)
+            if ms < 150 {
+                if a.pending.is_empty() { Win.overlay(OV_MSG, "Too short"); Win.cancel_key(0) }
+                return
+            }
+            let h = core.config.here(a.cfg, a.exe)
+            Win.transcribe(if h.language == "auto" { "" } else { h.language }, std.text.join(a.cfg.words, "\n"), if a.cfg.translate { 1 } else { 0 })
+            a.pending.push(Pending { exe: a.exe.clone(), audio_ms: ms, opened_ms: opened, at })
+        }
+        .Drop => {
+            a.phase = step.0
+            let opened: u64 = 0
+            let _ = Win.rec_stop(mut opened)
+            settle(a)
+        }
+        .Abort => { Win.abort() }
+    }
+    if step.1 is .Nothing { return }
+    paint(a)
+}
+
+/// Clears the overlay once nothing is left to wait for.
+priv fn settle(a: App) needs { Win } {
+    if a.phase is .Recording { .. } { return }
+    if a.pending.is_empty() {
+        Win.cancel_key(0)
+        Win.overlay(OV_HIDE, "")
+    } else { Win.overlay(OV_WORK, "") }
+}
+
+priv fn on_text(mut a: App, status: i64, payload: str) needs { Win, std.sys.Fs } {
+    let .Some(p) = (try a.pending.remove(0)).ok() else { return }
+    a.used_at = Win.now_ms()
+    if status != 0 {
+        settle(a)
+        if status == 4 || status == 5 {
+            let path = "${a.data}\\rescued-${info(INFO_TIME).replace(":", ".")}.wav"
+            let _ = Win.save_wav(path)
+            log(a, "transcription failed: $payload. Audio kept in $path")
+            trouble(mut a, "Failed: $payload. Your audio was kept in the data folder")
+        } else if status != 3 && !(a.phase is .Recording { .. }) {
+            if status == 2 { trouble(mut a, payload) } else { Win.overlay(OV_MSG, payload) }
+        }
+        paint(a)
+        return
+    }
+    let cut = payload.find("\n") ?? 0
+    let lang = payload[0..cut].clone()
+    let raw = payload[cut + 1..payload.len()].clone()
+    let h = core.config.here(a.cfg, p.exe)
+    let f = core.result.finish(raw, lang, a.cfg, h)
+    if f.text.trim().is_empty() && !f.enter {
+        settle(a)
+        if !(a.phase is .Recording { .. }) { Win.overlay(OV_MSG, "No speech heard") }
+        paint(a)
+        return
+    }
+    let method: u32 = match h.paste { .Clipboard => 0, .Type => 1, .Copy => 2 }
+    Win.paste(f.text, method, if f.enter { 1 } else { 0 }, if a.cfg.keep_on_clipboard { 1 } else { 0 })
+    let wait = (Win.now_ms() - p.at).to_u64()
+    let first = a.last.is_empty()
+    a.last = f.text.trim()
+    settle(a)
+    log(a, "${p.audio_ms} ms of audio, text ready $wait ms after release (mic opened in ${p.opened_ms} ms, language ${if lang.is_empty() { "?" } else { lang }})")
+    if a.cfg.history {
+        let e = core.result.Entry { time: info(INFO_TIME), app: p.exe.clone(), lang, audio_ms: p.audio_ms, wait_ms: wait, text: a.last.clone(), raw: raw.trim() }
+        let _ = Win.append("${a.data}\\history.jsonl", "${std.json.encode(e)}\n")
+        a.rev += 1
+    }
+    if first { refresh(mut a) } else { paint(a) }
+}
+
+/// Frees the model's memory; the next dictation loads it again.
+priv fn rest(mut a: App) needs { Win, std.sys.Fs } {
+    Win.model_unload()
+    a.model_on = false
+    a.model_ready = false
+    a.model_note = "Resting until the next dictation"
+    refresh(mut a)
+}
+
+priv fn show_window(a: App) needs { Win } {
+    if Win.run("LingualWindow.exe") == 0 {
+        log(a, "LingualWindow.exe is missing")
+        Win.overlay(OV_MSG, "LingualWindow.exe is missing")
+    }
+}
+
+/// One step of "Check my programs", a few times a second: reads the window in front once it has been
+/// there for a second, and again every five.
+priv fn check(mut a: App) needs { Win, std.sys.Fs } {
+    let now = Win.now_ms()
+    if now > a.check_until { a.check_until = 0; publish(a); return }
+    if a.check_exe.len() > 0 {
+        // The reader gives up by itself; this is for a program that never answers at all.
+        if now - a.check_asked > 20000 { checked(mut a, core.screen.Seen { exe: a.check_exe.clone(), how: "stuck", chars: 0, names: 0, ms: (now - a.check_asked).to_u64(), tries: 1, caret: false }, []); a.check_exe = "" }
+        return
+    }
+    let w = Win.front()
+    if w != a.check_front { a.check_front = w; a.check_since = now; a.check_asked = 0 }
+    if w == 0 || now - a.check_since < 1000 || !(a.phase is .Idle) || a.pending.len() > 0 { return }
+    if a.check_asked > 0 && now - a.check_asked < 5000 { return }
+    let exe = info(INFO_APP)
+    if exe.is_empty() || core.screen.off_limits(exe) { return }
+    let first = a.check_asked == 0
+    a.check_asked = now
+    let r = Win.see(if first { 3 } else { 1 })
+    if r == 1 { a.check_exe = exe }
+    else if r == 2 { checked(mut a, core.screen.Seen { exe, how: "admin", chars: 0, names: 0, ms: 0, tries: 0, caret: false }, []) }
+}
+
+priv fn checked(mut a: App, s: core.screen.Seen, names: Vec<str>) needs { Win, std.sys.Fs } {
+    let known = false
+    for o in a.seen { if o.exe == s.exe && o.names >= s.names { known = true } }
+    let _ = Win.append("${a.data}\\screen-check.txt", "${core.screen.line(s)}\n")
+    if !known {
+        let some = if names.len() > 3 { names[0..3].to_vec() } else { names.clone() }
+        Win.overlay(OV_MSG, if s.chars == 0 { "${s.exe}: can't be read" } else if names.is_empty() { "${s.exe}: readable, no names here" } else { "${s.names} names: ${std.text.join(some, ", ")}" })
+    }
+    core.screen.keep(mut a.seen, s)
+    publish(a)
+}
+
+/// Requests from the window and the command line.
+priv fn on_command(mut a: App, cmd: str) needs { Win, std.sys.Fs } {
+    if cmd == "toggle" { act(mut a, core.session.press(a.phase, Win.now_ms(), .Toggle)) }
+    else if cmd == "cancel" { act(mut a, core.session.cancel(a.phase, a.pending.len() > 0)) }
+    else if cmd == "quit" { a.quit = true }
+    else if cmd == "window" { show_window(a) }
+    else if cmd == "reload" { reload(mut a) }
+    else if cmd == "refresh" { refresh(mut a) }
+    else if cmd == "stop-download" { Win.download_stop() }
+    else if cmd == "autostart" { let _ = Win.autostart(if Win.autostart(2) != 0 { 0 } else { 1 }); refresh(mut a) }
+    else if cmd == "capture" { a.capturing = true; a.refused = ""; Win.capture_key(1); publish(a) }
+    else if cmd == "capture-off" { a.capturing = false; a.refused = ""; Win.capture_key(0); publish(a) }
+    else if cmd == "check" {
+        a.check_until = Win.now_ms() + 300000
+        a.check_front = 0
+        a.check_exe = ""
+        a.seen = []
+        let _ = std.sys.write_text("${a.data}\\screen-check.txt", "Lingual ${core.link.VERSION}. How well each program can be read. Counts only, no text.\n") ?? ()
+        publish(a)
+    }
+    else if cmd == "check-stop" { a.check_until = 0; publish(a) }
+    else if cmd == "clear-history" { let _ = std.sys.write_text("${a.data}\\history.jsonl", "") ?? (); a.rev += 1; publish(a) }
+    else if cmd.starts_with("forget\t") {
+        let path = "${a.data}\\history.jsonl"
+        if (try std.sys.Fs.read_text(path)).ok() is .Some(t) { let _ = std.sys.write_text(path, core.past.forget(t, cmd[7..cmd.len()])) ?? () }
+        a.rev += 1
+        publish(a)
+    }
+    else if cmd.starts_with("download\t") { offer(mut a, cmd[9..cmd.len()].clone()); refresh(mut a) }
+    else if cmd.starts_with("set\t") || cmd.starts_with("del\t") { change(mut a, cmd) }
+}
+
+priv fn on_menu(mut a: App, id: i64) needs { Win, std.sys.Fs } {
+    if id == core.menu.QUIT { a.quit = true }
+    else if id == core.menu.WINDOW { show_window(a) }
+    else if id == core.menu.COPY_LAST { Win.paste(a.last, 2, 0, 1) }
+    else if id == core.menu.AUTOSTART { let _ = Win.autostart(if Win.autostart(2) != 0 { 0 } else { 1 }); refresh(mut a) }
+    else if id == core.menu.UNLOAD { rest(mut a) }
+    else if id == core.menu.STOP_DOWNLOAD { Win.download_stop() }
+    else if id == core.menu.MIC_DEFAULT { set(mut a, "microphone", "") }
+    else if id >= core.menu.MICS {
+        let b = Vec.filled<u8>(8192, 0)
+        let n = Win.list_mics(mut b.items.slice_mut(0, 8192))
+        let at = (id - core.menu.MICS).to_u64()
+        let ls = std.text.from_utf8_lossy(b.view_of()[0..n]).lines()
+        if at < ls.len() { set(mut a, "microphone", ls[at]) }
+    }
+    else if id >= core.menu.LANGS {
+        let ls = core.menu.langs()
+        let at = (id - core.menu.LANGS).to_u64()
+        if at < ls.len() { set(mut a, "language", ls[at].0) }
+    }
+    else if id >= core.menu.MODELS {
+        let ms = core.models.all()
+        let at = (id - core.menu.MODELS).to_u64()
+        if at >= ms.len() { return }
+        if locate(a, ms[at].id).is_some() { set(mut a, "model", ms[at].id) } else { offer(mut a, ms[at].id.clone()); refresh(mut a) }
+    }
+}
+
+priv fn on_event(mut a: App, kind: i32, n: i64, payload: str) needs { Win, std.sys.Fs } {
+    if kind == EV_KEY_DOWN { act(mut a, core.session.press(a.phase, n, a.cfg.mode)) }
+    else if kind == EV_KEY_UP { act(mut a, core.session.release(a.phase, n, a.cfg.mode, a.cfg.hold_ms)) }
+    else if kind == EV_CANCEL { act(mut a, core.session.cancel(a.phase, a.pending.len() > 0)) }
+    else if kind == EV_TEXT { on_text(mut a, n, payload) }
+    else if kind == EV_MENU { on_menu(mut a, n) }
+    else if kind == EV_MODEL {
+        a.model_ready = n == 0
+        a.model_on = n == 0
+        a.model_note = if n == 0 { "Ready, ${a.cfg.model}" } else { payload.clone() }
+        log(a, "model ${a.cfg.model}: $payload")
+        a.used_at = Win.now_ms()
+        if n != 0 { trouble(mut a, payload) } else { a.error = "" }
+        refresh(mut a)
+    }
+    else if kind == EV_DL_PROGRESS {
+        a.percent = n
+        a.model_note = "Downloading model, $n%"
+        a.menu = menu_wait(a)
+        paint(a)
+    }
+    else if kind == EV_DL_DONE {
+        let got = a.fetching.clone()
+        a.fetching = .None
+        if n != 0 {
+            a.model_note = payload.clone()
+            // Stopping it was your own choice, not a problem.
+            if payload == "Download stopped" { Win.overlay(OV_MSG, payload) } else { trouble(mut a, payload) }
+            log(a, "download: $payload")
+            refresh(mut a)
+        } else if got is .Some(id) {
+            Win.overlay(OV_MSG, "Model ready. Hold ${a.cfg.hotkey} and talk")
+            set(mut a, "model", id)
+        }
+    }
+    else if kind == EV_PASTED {
+        if n == 1 { Win.overlay(OV_MSG, "Nothing took the text. It's in the tray menu: Copy last transcript") }
+        if n == 2 { Win.overlay(OV_MSG, "Can't type into an administrator window. Press Ctrl+V") }
+        if n == 3 { Win.overlay(OV_MSG, "Another program is holding the clipboard") }
+    }
+    else if kind == EV_MIC_ERROR {
+        a.phase = .Idle
+        settle(a)
+        trouble(mut a, payload)
+        log(a, "microphone: $payload ($n)")
+        refresh(mut a)
+    }
+    else if kind == EV_COMMAND {
+        on_command(mut a, payload)
+    }
+    else if kind == EV_SEEN {
+        let exe = a.check_exe.clone()
+        a.check_exe = ""
+        if a.check_until == 0 || exe.is_empty() { return }
+        let r = core.screen.read(exe, payload)
+        checked(mut a, r.0, r.1)
+    }
+    else if kind == EV_CAPTURED {
+        a.capturing = false
+        if n & 0xFFFF == 0x1B { publish(a) }
+        else if core.config.key_text((n & 0xFFFF).to_u32(), (n >> 16).to_u32()) is .Some(k) { set(mut a, "hotkey", k) }
+        else { a.refused = "That key alone would get in the way of typing. Add Ctrl, Alt or Win"; publish(a) }
+    }
+}
+
+/// While downloading, the menu only needs its status line and the stop command.
+priv fn menu_wait(a: App) -> str {
+    "0\t0\tg\t${a.model_note}\n0\t${core.menu.STOP_DOWNLOAD}\t\tStop download\n0\t0\t-\t\n0\t${core.menu.QUIT}\t\tQuit\n"
+}
+
+/// The folder `Lingual` in `root`. Everything from before the change of name is in `Localdict`: that
+/// folder is renamed when `may_move`, or used as it is while something still has it open.
+priv fn home(root: str, may_move: bool) -> str needs { Win, std.sys.Fs } {
+    let now = "$root\\Lingual"
+    let before = "$root\\Localdict"
+    if (std.sys.Fs.exists(now) ?? false) || !(std.sys.Fs.exists(before) ?? false) { return now }
+    if may_move && Win.move_dir(before, now) != 0 { return now }
+    before
+}
+
+priv fn folders(may_move: bool) -> App needs { Win, std.sys.Fs } {
+    // A "data" folder next to the program makes it portable.
+    let beside = "${info(INFO_DIR)}\\data"
+    let portable = std.sys.Fs.exists(beside) ?? false
+    let data = if portable { beside } else { home(info(INFO_ROAMING), may_move) }
+    let models = if portable { "$data\\models" } else { "${home(info(INFO_LOCAL), may_move)}\\models" }
+    let _ = std.sys.Fs.make_dir_all(data) ?? ()
+    let settings = "$data\\settings.toml"
+    if !(std.sys.Fs.exists(settings) ?? false) { let _ = std.sys.write_text(settings, core.config.starter()) ?? () }
+    App { cfg: core.config.parse(std.sys.Fs.read_text(settings) ?? ""), data, models, settings }
+}
+
+/// `Lingual.exe --file talk.wav [--model ID|PATH] [--lang fr]` prints the transcript and exits.
+priv fn one_file(args: Vec<str>) -> u8 needs { Win, std.sys.Fs } {
+    Win.init_headless()
+    let a = folders(false)
+    let wav = ""
+    for i in 0..args.len() {
+        if i + 1 >= args.len() { break }
+        if args[i] == "--file" { wav = args[i + 1].clone() }
+        if args[i] == "--model" { a.cfg.model = args[i + 1].clone() }
+        if args[i] == "--lang" { a.cfg.language = args[i + 1].clone() }
+        if args[i] == "--processor" { a.cfg.cpu_only = args[i + 1] == "cpu" }
+    }
+    let .Some(path) = locate(a, a.cfg.model) else { Win.print("Model not found: ${a.cfg.model}\n"); return 2 }
+    let ms = Win.load_wav(wav)
+    if ms == 0 { Win.print("Can't read $wav (16-bit or float WAV only)\n"); return 2 }
+    Win.model_load(path, if a.cfg.cpu_only { 1 } else { 0 })
+    Win.transcribe(if a.cfg.language == "auto" { "" } else { a.cfg.language }, std.text.join(a.cfg.words, "\n"), if a.cfg.translate { 1 } else { 0 })
+    let buf = Vec.filled<u8>(1048576, 0)
+    let t0 = Win.now_ms()
+    loop {
+        let n: i64 = 0
+        let len: u64 = 0
+        let kind = Win.next_event(600000, mut n, mut buf.items.slice_mut(0, 1048576), mut len)
+        let payload = std.text.from_utf8_lossy(buf.view_of()[0..len])
+        if kind == 0 { Win.print("Timed out\n"); return 3 }
+        if kind == EV_MODEL {
+            Win.print("[$payload]\n")
+            if n != 0 { return 3 }
+            t0 = Win.now_ms()
+        }
+        if kind == EV_TEXT {
+            if n != 0 { Win.print("[$payload]\n"); return if n == 1 { 0 } else { 3 } }
+            let cut = payload.find("\n") ?? 0
+            let h = core.config.here(a.cfg, "")
+            let f = core.result.finish(payload[cut + 1..payload.len()].clone(), payload[0..cut].clone(), a.cfg, h)
+            Win.print("[$ms ms of audio in ${Win.now_ms() - t0} ms]\n${f.text.trim()}\n")
+            return 0
+        }
+    }
+}
+
+priv fn run() -> u8 needs { Win, std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    if args.contains("--file") { return one_file(args) }
+    let commands: Vec<str> = ["toggle", "cancel", "quit"]
+    for c in commands {
+        if args.contains("--$c") { return if Win.send_command(c) != 0 { 0 } else { 1 } }
+    }
+    let started = Win.init()
+    if started == 1 {
+        let b = Vec.filled<u8>(131072, 0)
+        let k = Win.other_status(mut b.items.slice_mut(0, 131072))
+        if core.link.version(std.text.from_utf8_lossy(b.view_of()[0..k])) == core.link.VERSION { let _ = Win.send_command("window"); return 0 }
+        // An older Lingual is still running: this one takes its place.
+        if Win.replace() == 0 { Win.tell("An older Lingual is still running and won't close. Quit it from its icon next to the clock, then start this one again."); return 1 }
+        started = Win.init()
+        if started == 1 { return 1 }
+    }
+    let a = folders(true)
+    let first = locate(a, a.cfg.model).is_none()
+    let _ = std.sys.write_text("${a.data}\\log.txt", "") ?? ()
+    log(a, "Lingual ${core.link.VERSION}")
+    if started == 2 { log(a, "keyboard hook refused"); Win.tell("Windows refused the keyboard shortcut. Another program may be blocking it.") }
+    for p in a.cfg.problems { log(a, "settings: $p") }
+    if a.cfg.problems.len() > 0 { Win.overlay(OV_MSG, "Settings: ${a.cfg.problems[0]}") }
+    apply(mut a)
+    // On a new PC the window explains itself and offers the download.
+    load_model(mut a)
+    refresh(mut a)
+    // Started by hand, it shows itself; started with Windows, it stays out of the way unless it needs you.
+    if Win.autostart(2) != 0 { let _ = Win.autostart(1) }
+    if first || !args.contains("--background") { show_window(a) }
+    a.used_at = Win.now_ms()
+    let buf = Vec.filled<u8>(1048576, 0)
+    while !a.quit {
+        let n: i64 = 0
+        let len: u64 = 0
+        let kind = Win.next_event(if a.check_until > 0 { 250 } else { 60000 }, mut n, mut buf.items.slice_mut(0, 1048576), mut len)
+        if kind != 0 { on_event(mut a, kind, n, std.text.from_utf8_lossy(buf.view_of()[0..len])) }
+        if a.check_until > 0 { check(mut a) }
+        let idle = a.cfg.unload_after_min
+        if idle > 0 && a.model_ready && a.phase is .Idle && a.pending.is_empty() && Win.now_ms() - a.used_at > (idle * 60000).to_i64() { rest(mut a) }
+    }
+    Win.shutdown()
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Win } { run() }
+}

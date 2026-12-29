@@ -1,0 +1,105 @@
+namespace core.logic
+
+test "the starter file parses clean and equals the defaults" {
+    let c = core.config.parse(core.config.starter())
+    assert c.problems.is_empty()
+    let d = core.config.Config {}
+    assert c.hotkey == d.hotkey && c.model == d.model && c.tail_ms == d.tail_ms && c.hold_ms == d.hold_ms
+    assert c.trailing_space == d.trailing_space && c.overlay == d.overlay && c.apps.is_empty() && c.snippet_names.is_empty()
+}
+
+test "bad values are reported and keep working defaults" {
+    let c = core.config.parse("hotkey = 'space'\nmode = 'sometimes'\ntypo = 3\ntail_ms = 120\n")
+    assert c.problems.len() == 3 && c.hotkey == "ctrl+space" && c.tail_ms == 120
+    let b = core.config.parse("a = = 1")
+    assert b.broken && b.problems.len() == 1 && !c.broken
+}
+
+test "words, snippets and per-app rules" {
+    let c = core.config.parse("words = ['Nordeko', ' ']\nlanguage = 'fr'\n[snippets]\n'sig' = \"A\\nB\"\n[[app]]\nexe = 'Code.exe'\npaste = 'type'\ntrailing_space = false\n")
+    assert c.problems.is_empty() && c.words.len() == 1 && c.snippet_texts[0] == "A\nB"
+    let h = core.config.here(c, "code.EXE")
+    assert h.paste is .Type && !h.trailing_space && h.language == "fr"
+    assert core.config.here(c, "slack.exe").paste is .Clipboard
+}
+
+test "shortcuts" {
+    assert core.config.parse_keys("Ctrl + Space") == .Some(core.config.Keys { vk: 0x20, mods: 1 })
+    assert core.config.parse_keys("win+alt+d") == .Some(core.config.Keys { vk: 0x44, mods: 12 })
+    assert core.config.parse_keys("f13") == .Some(core.config.Keys { vk: 0x7C, mods: 0 })
+    assert core.config.parse_keys("d").is_none() && core.config.parse_keys("ctrl+a+b").is_none()
+    assert core.config.parse_keys("ctrl").is_none() && core.config.parse_keys("shift+a").is_none()
+}
+
+test "auto mode: hold stops on release, tap locks until the next press" {
+    let (p, d) = core.session.press(.Idle, 1000, .Auto)
+    assert d is .Start
+    let (p2, d2) = core.session.release(p, 1500, .Auto, 300)
+    assert d2 is .Stop && p2 is .Idle
+    let (q, e) = core.session.release(p, 1100, .Auto, 300)
+    assert e is .Nothing
+    let (q2, e2) = core.session.press(q, 5000, .Auto)
+    assert e2 is .Stop && q2 is .Idle
+    let (_, e3) = core.session.release(q2, 5050, .Auto, 300)
+    assert e3 is .Nothing
+}
+
+test "hold and toggle modes" {
+    let (p, _) = core.session.press(.Idle, 0, .Hold)
+    let (_, d) = core.session.release(p, 50, .Hold, 300)
+    assert d is .Stop
+    let (q, _) = core.session.press(.Idle, 0, .Toggle)
+    let (_, e) = core.session.release(q, 9000, .Toggle, 300)
+    assert e is .Nothing
+}
+
+test "escape drops a recording first, then a transcription" {
+    let (p, _) = core.session.press(.Idle, 0, .Auto)
+    let (a, d) = core.session.cancel(p, true)
+    assert d is .Drop && a is .Idle
+    let (_, e) = core.session.cancel(.Idle, true)
+    assert e is .Abort
+    let (_, f) = core.session.cancel(.Idle, false)
+    assert f is .Nothing
+}
+
+test "never stuck recording: any key sequence ends with one more press or a cancel" (seed: u64, mut t: std.Tape) {
+    let p: core.session.Phase = .Idle
+    let at: i64 = 0
+    for _ in 0..t.pick(20) {
+        at += t.pick(600).to_i64()
+        let k = t.pick(3)
+        let (n, d) = if k == 0 { core.session.press(p, at, .Auto) } else if k == 1 { core.session.release(p, at, .Auto, 300) } else { core.session.cancel(p, false) }
+        assert (d is .Start) == (p is .Idle && n is .Recording { .. })
+        assert (d is .Stop || d is .Drop) == (p is .Recording { .. } && n is .Idle)
+        p = n
+    }
+    let (z, _) = core.session.cancel(p, false)
+    assert z is .Idle
+}
+
+test "the whole text path" {
+    let c = core.config.parse("words = ['Nordeko']\n[snippets]\n'my mail' = 'a@b.c'\n")
+    let h = core.config.here(c, "x.exe")
+    let f = core.result.finish(" Um, I work at nordiko. New line. Thanks. ", "en", c, h)
+    assert f.text == "I work at Nordeko.\nThanks. " && !f.enter
+    assert core.result.finish("My mail.", "en", c, h).text == "a@b.c"
+    let g = core.result.finish("Git status. Press enter.", "en", c, h)
+    assert g.enter && g.text == "Git status."
+    assert core.result.finish("  ", "en", c, h).text == ""
+}
+
+test "models: sane list, stable urls" {
+    let seen = Set.new<str>()
+    for m in core.models.all() { assert m.sha.len() == 64 && m.rev.len() == 40 && seen.insert(m.id.clone()) }
+    let .Some(m) = core.models.find("cohere-nano") else { assert false; return }
+    assert core.models.url(m, "https://huggingface.co").starts_with("https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/")
+    assert core.models.places(m, "C:\\m", "C:\\r", "C:\\p")[0] == "C:\\m\\cohere-transcribe-2.0-nano-Q8_0.gguf"
+    assert core.models.is_path("D:\\x\\My.GGUF") && !core.models.is_path("cohere-2")
+}
+
+test "menu marks the current choices" {
+    let s = core.menu.build(core.menu.View { status: "Ready", model: "cohere-2", have: [true, true, false, false, false, false], language: "fr", mics: ["USB\tMic"], mic: "usb", autostart: true, has_last: false, downloading: false })
+    assert s.contains("1\t101\tc\tCohere 2 (") && s.contains("1\t201\tc\tFrançais") && s.contains("1\t300\tc\tUSB Mic")
+    assert s.contains("0\t4\tg\tCopy last") && s.contains("0\t5\tc\tStart with")
+}

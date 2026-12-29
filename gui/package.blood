@@ -1,0 +1,24 @@
+/// The Lingual window. A separate program, so nothing here can ever interrupt a dictation.
+Package {
+    name: "gui"
+    version: "0.4.0"
+    entry: "gui.main"
+    caps: [.Env, .Fs]
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "motion", source: .Blood }
+    ]
+    windows: Windows { product: "Lingual", description: "Lingual window", icon: "native/lingual.ico" }
+    ffi: Ffi {
+        symbols: ["lg_*"]
+        windows: Link {
+            c_sources: ["native/ld_gui.c"]
+            c_flags: ["-std=gnu17", "-O2", "-Wall", "-Wextra"]
+            libs: ["user32", "shell32", "advapi32", "gdi32", "dwmapi"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

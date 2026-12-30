@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lingual: private voice typing for Windows, offline and free</title>
+<meta name="description" content="Hold a key, talk, and clean text lands at your cursor in any Windows program. Speech becomes text on your own PC, in English, French and more. Free, no account.">
+<link rel="canonical" href="https://alfaleid.github.io/lingual/">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#F7F7F8">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lingual">
+<meta property="og:title" content="Lingual: hold a key, talk, it's typed">
+<meta property="og:description" content="Private voice typing for Windows. Your voice never leaves your PC.">
+<meta property="og:url" content="https://alfaleid.github.io/lingual/">
+<meta property="og:image" content="https://alfaleid.github.io/lingual/img/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Lingual","alternateName":"Lingual voice typing","description":"Private voice typing for Windows. Hold a key, talk, and clean text lands at your cursor. Runs offline on your own PC.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"0.4.0","url":"https://alfaleid.github.io/lingual/","downloadUrl":"https://github.com/alfaleid/lingual/releases/latest","sameAs":"https://github.com/alfaleid/lingual","screenshot":"https://alfaleid.github.io/lingual/img/window-1899.webp","license":"https://github.com/alfaleid/lingual/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Bricolage; src: url(fonts/bricolage.woff2) format("woff2"); font-weight: 200 800; font-display: swap }
+@font-face { font-family: Public; src: url(fonts/public-sans-400.woff2) format("woff2"); font-weight: 400; font-display: swap }
+@font-face { font-family: Public; src: url(fonts/public-sans-600.woff2) format("woff2"); font-weight: 600; font-display: swap }
+:root { --paper: #F7F7F8; --ink: #16141A; --soft: #5A5763; --rule: #DAD9DE; --blood: #D80F31; --deep: #B80C29; --edge: clamp(20px, 5.5vw, 88px) }
+* { box-sizing: border-box; margin: 0 }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
+body { background: var(--paper); color: var(--ink); font: 400 18px/1.6 Public, "Segoe UI", system-ui, sans-serif; overflow-x: hidden }
+a { color: var(--deep); text-underline-offset: .18em; text-decoration-thickness: 1px }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 4px }
+h1, h2, h3 { font-family: Bricolage, "Segoe UI", sans-serif; text-wrap: balance }
+h1 { font-weight: 800; font-size: clamp(50px, 6.9vw, 116px); line-height: .96; letter-spacing: -.028em }
+h2 { font-weight: 750; font-size: clamp(32px, 3.6vw, 52px); line-height: 1.06; letter-spacing: -.018em }
+h3 { font-weight: 700; font-size: 23px; line-height: 1.25; letter-spacing: -.006em }
+.wrap { padding-inline: var(--edge); max-width: 1500px; margin-inline: auto }
+.skip { position: absolute; left: -999px } .skip:focus { left: 20px; top: 12px; z-index: 9; background: var(--paper); padding: 8px 12px }
+
+header { display: flex; justify-content: space-between; align-items: baseline; padding-block: 26px }
+header b { font: 750 25px/1 Bricolage, sans-serif; letter-spacing: -.01em }
+header nav { display: flex; gap: 28px; font-size: 16px }
+header nav a { color: var(--ink) }
+
+.top { padding-top: clamp(20px, 4vh, 52px) }
+.top h1 span { display: inline-block; transition: opacity .2s }
+.stage[data-on="hold"] .s3, .stage[data-on="hold"] .s1, .stage[data-on="done"] .s1, .stage[data-on="done"] .s2 { opacity: .22 }
+.pitch { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 22px 48px; margin-top: 26px }
+.pitch p { font-size: clamp(19px, 1.6vw, 23px); line-height: 1.45; max-width: 34em }
+.get { display: inline-block; background: var(--blood); color: #fff; font-weight: 600; font-size: 18px; line-height: 1.2; padding: 17px 26px; border-radius: 10px; text-decoration: none; white-space: nowrap }
+.get:hover { background: var(--deep) }
+#line { display: block; width: 100%; height: clamp(190px, 25vw, 300px); margin-block: 20px 0 }
+.talk { display: grid; grid-template-columns: 1fr 1fr auto; gap: 24px clamp(28px, 4vw, 64px); align-items: start; min-height: 172px }
+.talk h2 { font: 600 16px/1.4 Public, sans-serif; letter-spacing: 0; color: var(--soft); margin-bottom: 8px }
+.talk p { font-size: clamp(19px, 1.65vw, 24px); line-height: 1.42; min-height: 4.3em }
+#said { color: var(--soft) } #said i { font-style: normal; opacity: 0 } #said i.on { opacity: 1 }
+#said del { text-decoration: none } #said.cut del { text-decoration: line-through; text-decoration-color: var(--blood); text-decoration-thickness: 2px }
+#typed { white-space: pre-line; font-weight: 600 }
+#typed::after { content: ""; display: inline-block; width: 2px; height: 1.1em; margin-left: 3px; vertical-align: -.18em; background: var(--blood) }
+#key { font: 600 17px/1 Public, sans-serif; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; text-align: left }
+#key .caps { display: flex; gap: 8px }
+#key .caps span { height: 58px; display: grid; place-items: center; border-radius: 10px; background: #fff; border: 1px solid #C9C7CF; box-shadow: 0 5px 0 #C9C7CF; transition: transform .06s, box-shadow .06s }
+#key .caps span:first-child { width: 74px } #key .caps span:last-child { width: 168px }
+#key.down .caps span { transform: translateY(4px); box-shadow: 0 1px 0 var(--deep); background: var(--blood); border-color: var(--deep); color: #fff }
+#key small { display: block; font-weight: 400; font-size: 15px; line-height: 1.4; color: var(--soft); margin-top: 18px }
+
+section { margin-top: clamp(84px, 11vw, 168px) }
+.why > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 10px 48px; padding-block: 30px; border-top: 1px solid var(--rule) }
+.why > div:last-of-type { border-bottom: 1px solid var(--rule) }
+.why p { max-width: 38em }
+.note { font-size: 15px; line-height: 1.5; color: var(--soft); margin-top: 18px; max-width: 46em }
+.shot img { display: block; width: 100%; height: auto; filter: drop-shadow(0 30px 50px rgb(22 20 26 / .28)) }
+.two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 48px; align-items: start }
+.two > div:first-child p { margin-top: 18px; max-width: 26em }
+.scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-size: 17px; line-height: 1.4; font-variant-numeric: tabular-nums }
+th, td { text-align: left; padding: 13px 20px 13px 0; border-bottom: 1px solid var(--rule); vertical-align: top }
+th:last-child, td:last-child { padding-right: 0 }
+thead th { font-weight: 600; color: var(--soft); font-size: 15px } tbody th { font-weight: 600 }
+.no { color: var(--soft) }
+ol { list-style: none; padding: 0; counter-reset: n } ol li { counter-increment: n; display: grid; grid-template-columns: 46px 1fr; padding-block: 18px; border-top: 1px solid var(--rule) }
+ol li::before { content: counter(n); font: 750 26px/1.15 Bricolage, sans-serif; color: var(--blood) }
+.start .get { margin-top: 28px }
+dl { border-top: 1px solid var(--rule) } dl div { padding-block: 22px; border-bottom: 1px solid var(--rule) } dt { font: 700 21px/1.3 Bricolage, sans-serif } dd { margin-top: 6px; max-width: 40em }
+footer { margin-top: clamp(84px, 11vw, 168px); padding-block: 34px 48px; border-top: 1px solid var(--rule); font-size: 16px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 10px 40px; justify-content: space-between }
+kbd { font: inherit; font-weight: 600 }
+@media (max-width: 1000px) { .talk { grid-template-columns: 1fr 1fr } .talk #key { grid-row: 1; grid-column: 1 / -1 } #key small { margin-top: 16px } }
+@media (max-width: 760px) {
+  body { font-size: 17px } .two, .why > div { grid-template-columns: 1fr } .talk { grid-template-columns: 1fr } .talk #key { grid-column: 1; grid-row: auto } .talk p { min-height: 2.9em } #typed { min-height: 4.3em }
+  .top h1 span { display: block } #key .caps span { height: 64px } header nav { gap: 20px }
+  .models td:nth-child(2), .models th:nth-child(2) { display: none } th, td { padding-right: 14px }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } * { transition: none !important } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><b>Lingual</b><nav aria-label="Main"><a href="#start">Get started</a><a href="https://github.com/alfaleid/lingual">GitHub</a></nav></header>
+<main id="main">
+<div class="stage" id="stage">
+  <div class="top wrap">
+    <h1><span class="s1">Hold a key.</span> <span class="s2">Talk.</span> <span class="s3">It’s typed.</span></h1>
+    <div class="pitch">
+      <p>Lingual is voice typing for Windows that never leaves your PC. Say it in any program, and clean text lands at your cursor.</p>
+      <a class="get" href="https://github.com/alfaleid/lingual/releases/latest">Download for Windows</a>
+    </div>
+  </div>
+  <canvas id="line" aria-hidden="true"></canvas>
+  <div class="talk wrap">
+    <div><h2>You say</h2><p id="said"></p></div>
+    <div><h2>Lingual types</h2><p id="typed" aria-live="polite"></p></div>
+    <button id="key" type="button" aria-label="Play the next example"><span class="caps" aria-hidden="true"><span>Ctrl</span><span>Space</span></span><small>Hold it, or tap. This is a scripted<br>example: your microphone stays off.</small></button>
+  </div>
+</div>
+
+<section class="why wrap" aria-label="Why Lingual">
+  <div><h2>It’s quick</h2><p>About 0.4 seconds from letting go of the key to text on screen, with a graphics card. You can start the next sentence while the last one is still being written.</p></div>
+  <div><h2>It’s private</h2><p>The speech model runs on your own graphics card or processor. No account, no server, no tracking. Sound is thrown away once it’s text; a recording is kept only when a dictation fails, so you lose nothing.</p></div>
+  <div><h2>It writes what you meant</h2><p>Every “um” goes. “Scratch that” takes it back. Names come out the way you spell them, accents included. Say “my signature” and the whole thing is typed.</p></div>
+  <div><h2>It fits in</h2><p>Your clipboard is given back afterwards. Each program can have its own settings: Slack can press Enter for you while Word doesn’t.</p></div>
+  <p class="note">Speed: the middle value of 11 real dictations, 2 to 10 seconds long, with the default model on an RTX 3060. Without a graphics card, expect to wait longer.</p>
+</section>
+
+<section class="shot wrap">
+  <img src="img/window-1899.webp" srcset="img/window-1000.webp 1000w, img/window-1899.webp 1899w" sizes="(max-width: 1500px) 90vw, 1324px" width="1899" height="1317" loading="lazy" alt="The Lingual window while it listens: a live waveform, words typed today, the wait after you finish, and the latest dictations.">
+</section>
+
+<section class="two wrap">
+  <div><h2>Things to say</h2><p>Pause a moment before and after. English and French both work, and you don’t have to pick one first.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">In English</th><th scope="col">In French</th><th scope="col">You get</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">New line</th><td lang="fr">Nouvelle ligne</td><td>A line break</td></tr>
+      <tr><th scope="row">New paragraph</th><td lang="fr">Nouveau paragraphe</td><td>An empty line</td></tr>
+      <tr><th scope="row">Scratch that</th><td lang="fr">Efface ça</td><td>Everything so far, gone</td></tr>
+      <tr><th scope="row">Press enter</th><td lang="fr">Appuie sur entrée</td><td>Sent</td></tr>
+    </tbody></table></div>
+</section>
+
+<section class="two wrap">
+  <div><h2>Six speech models</h2><p>Start with Cohere 2 Nano. Switch whenever you like: bigger models make fewer mistakes, others speak more languages.</p></div>
+  <div><div class="scroll"><table class="models">
+    <thead><tr><th scope="col">Model</th><th scope="col">Languages</th><th scope="col">Mistakes, English</th><th scope="col">Mistakes, French</th><th scope="col">Download</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Cohere 2 Nano</th><td>14</td><td>4.1</td><td>4.9</td><td>528 MB</td></tr>
+      <tr><th scope="row">Cohere 2</th><td>14</td><td>3.3</td><td>3.7</td><td>2.3 GB</td></tr>
+      <tr><th scope="row">Parakeet Ultra</th><td>25</td><td>4.3</td><td>4.7</td><td>740 MB</td></tr>
+      <tr><th scope="row">Parakeet v3</th><td>25</td><td>4.8</td><td>5.3</td><td>740 MB</td></tr>
+      <tr><th scope="row">Parakeet Unified</th><td>English</td><td>4.0</td><td class="no">No French</td><td>731 MB</td></tr>
+      <tr><th scope="row">Whisper Large v3 Turbo</th><td>100</td><td>4.4</td><td>5.5</td><td>886 MB</td></tr>
+    </tbody></table></div>
+    <p class="note">Mistakes are per 100 words. The figures come from <a href="https://github.com/cjpais/Handy">Handy</a>’s published benchmark (FLEURS, Q8).</p></div>
+</section>
+
+<section class="two wrap">
+  <div><h2>Lingual or Handy?</h2><p><a href="https://github.com/cjpais/Handy">Handy</a> is excellent, and the reason Lingual exists. Choose by what you need.</p></div>
+  <div><div class="scroll"><table>
+    <thead><tr><th scope="col">What it does</th><th scope="col">Lingual</th><th scope="col">Handy</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Runs offline, on your graphics card</th><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">Hold or tap, custom words, history</th><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">Spoken commands, like “scratch that”</th><td>Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">Snippets by voice</th><td>Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">Different settings for each program</th><td>Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">AI rewriting, live text while you talk</th><td class="no">No</td><td>Yes</td></tr>
+      <tr><th scope="row">macOS and Linux</th><td class="no">No</td><td>Yes</td></tr>
+      <tr><th scope="row">More than 80 models</th><td class="no">No</td><td>Yes</td></tr>
+    </tbody></table></div>
+    <p class="note">Compared with Handy 0.10.3, December 2026.</p></div>
+</section>
+
+<section class="two wrap start" id="start">
+  <div><h2>Start in three steps</h2><p>Windows 10 or 11, 64-bit. A graphics card makes it fast, but it also runs without one.</p><a class="get" href="https://github.com/alfaleid/lingual/releases/latest">Download for Windows</a></div>
+  <ol>
+    <li><span>Unpack the zip where you want to keep it, and run <b>Lingual.exe</b>. Windows may warn you, because the program isn’t signed yet: <b>More info</b>, then <b>Run anyway</b>.</span></li>
+    <li><span>Press <b>Download</b> once for the speech model (528 MB). After that, it works without internet.</span></li>
+    <li><span>Hold <kbd>Ctrl</kbd> <kbd>Space</kbd> and talk. Prefer not to hold? Tap to start, tap to finish. <kbd>Esc</kbd> throws it away.</span></li>
+  </ol>
+</section>
+
+<section class="two wrap">
+  <h2>Good to know</h2>
+  <dl>
+    <div><dt>Is it free?</dt><dd>Yes. You can read, use, change and share the code under the <a href="https://github.com/alfaleid/lingual/blob/main/LICENSE">MITNC license</a>, which leaves out only the AI companies it describes.</dd></div>
+    <div><dt>Is it finished?</dt><dd>It’s new. It has been used for real on one PC, so yours may find something ours didn’t. <a href="https://github.com/alfaleid/lingual/issues/new/choose">Tell us</a>: the log holds timings and errors, never what you said.</dd></div>
+    <div><dt>Is there a phone version?</dt><dd>There’s an early voice keyboard for Android 9 and later. When a release includes it, you’ll find <b>lingual.apk</b> next to the Windows zip.</dd></div>
+    <div><dt>Why “Lingual”?</dt><dd>It’s written in the <a href="https://github.com/anomalyco/blood">Blood</a> language, and the lingual artery is the one that feeds the tongue.</dd></div>
+  </dl>
+</section>
+</main>
+<footer class="wrap"><span>If Lingual saves you some typing, <a href="https://github.com/alfaleid/lingual">a star on GitHub</a> helps others find it.</span><span>Third-party parts keep <a href="https://github.com/alfaleid/lingual/tree/main/licenses">their own licenses</a>.</span></footer>
+
+<script>
+// The three examples are checked by core/demo_tests.blood. <x> marks what Lingual leaves out.
+const examples = [
+  ["<Um,> add a retry when the connection drops and log how long it took.", "Add a retry when the connection drops and log how long it took."],
+  ["<Euh,> bonjour Marc. <Nouvelle ligne.> Le rapport est prêt, je te l’envoie avant midi.", "Bonjour Marc.\nLe rapport est prêt, je te l’envoie avant midi."],
+  ["<The cuber netes cluster is back up. Scratch that.> The <cuber netes> cluster is healthy again.", "The Kubernetes cluster is healthy again."]
+]
+const $ = id => document.getElementById(id), stage = $("stage"), key = $("key"), said = $("said"), typed = $("typed")
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches
+let next = 0, state = "idle", held = false, timer = 0, words = [], shown = 0, downAt = 0, output = ""
+
+function load(n) {
+  said.className = said.textContent = ""; typed.textContent = ""; words = []; shown = 0; output = examples[n][1]
+  said.lang = typed.lang = n === 1 ? "fr" : "en"
+  for (const part of examples[n][0].match(/<[^>]+>|[^<]+/g)) {
+    const cut = part[0] === "<", box = cut ? document.createElement("del") : said
+    const list = part.replace(/[<>]/g, "").trim().split(/\s+/)
+    if (said.childNodes.length) said.append(" ")
+    list.forEach((w, i) => { const e = document.createElement("i"); e.textContent = w; if (i) box.append(" "); box.append(e); words.push(e) })
+    if (cut) said.append(box)
+  }
+}
+function start() {
+  if (state === "hold") return
+  clearTimeout(timer); load(next); next = (next + 1) % examples.length
+  state = stage.dataset.on = "hold"; key.classList.add("down"); step()
+}
+function step() {
+  if (shown < words.length) { words[shown++].classList.add("on"); timer = setTimeout(step, held === null || held ? 215 : 60) }
+  else if (!held) finish()
+  else timer = setTimeout(step, 60)
+}
+function finish() {
+  clearTimeout(timer); words.forEach(w => w.classList.add("on")); key.classList.remove("down"); state = "wait"
+  timer = setTimeout(() => { state = stage.dataset.on = "done"; typed.textContent = output; said.className = "cut"; timer = setTimeout(() => { state = "idle"; delete stage.dataset.on }, 3200) }, 400)
+}
+// held: true while the key is down, null when tapped (plays at speaking pace), false after letting go early (hurries to the end)
+function press() { if (state === "hold") { held = false; return } downAt = performance.now(); held = true; start() }
+function release() { if (state !== "hold" || held !== true) return; held = performance.now() - downAt < 350 ? null : false }
+key.addEventListener("pointerdown", e => { if (e.button) return; key.setPointerCapture(e.pointerId); press() })
+key.addEventListener("pointerup", release); key.addEventListener("pointercancel", release)
+key.addEventListener("contextmenu", e => e.preventDefault())
+key.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) press() } })
+key.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); release() } })
+key.addEventListener("click", e => { if (!e.detail && state !== "hold") { held = null; start() } })
+addEventListener("keydown", e => { if (e.ctrlKey && e.code === "Space" && document.activeElement !== key) { e.preventDefault(); if (!e.repeat) press() } })
+addEventListener("keyup", e => { if (e.code === "Space" || e.key === "Control") release() })
+
+// The line is the logo: a written l that runs on as a voice. Heights in logo units, each half turn 26.5 wide.
+const canvas = $("line"), ctx = canvas.getContext("2d"), TURN = 26.5, REST = [44, 77, 82, 39, 44]
+let W = 0, H = 0, unit = 1, turns = 0, heights = [], goal = [], raf = 0, last = 0
+function size() {
+  const dpr = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight
+  canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  unit = H / 262;
+  origin = document.querySelector(".pitch").getBoundingClientRect().left / unit - 18; turns = Math.ceil((W / unit - origin - 103) / TURN) + 2
+  goal = Array.from({ length: turns }, (_, i) => REST[i] || 0); if (heights.length !== turns) heights = goal.slice(); draw()
+}
+let origin = 0
+function draw() {
+  ctx.clearRect(0, 0, W, H); ctx.save(); ctx.scale(unit, unit); ctx.translate(origin - 1146, 5 - 431.5)
+  const g = ctx.createLinearGradient(1146, 0, 1146 + W / unit * .8, 0); g.addColorStop(0, "#FF3B56"); g.addColorStop(.35, "#E5132E"); g.addColorStop(1, "#C40B2B")
+  ctx.strokeStyle = g; ctx.lineWidth = 12.4; ctx.lineJoin = ctx.lineCap = "round"; ctx.beginPath()
+  ctx.moveTo(1146 - origin - 20, 589); ctx.lineTo(1153, 589)
+  ctx.bezierCurveTo(1163, 589, 1177, 590, 1189, 581); ctx.bezierCurveTo(1212, 565, 1225, 528, 1225, 490); ctx.bezierCurveTo(1225, 458, 1217, 438, 1202, 438)
+  ctx.bezierCurveTo(1185, 438, 1177, 470, 1177, 520); ctx.bezierCurveTo(1177, 585, 1190, 628, 1218, 628); ctx.bezierCurveTo(1240, 628, 1249, 610, 1249, 586)
+  for (let i = 0; i < turns; i++) {
+    const h = heights[i], x = 1249 + i * TURN, up = i % 2 ? 1 : -1
+    if (h < 1) { ctx.lineTo(x + TURN + 11, 589); continue }
+    const r = Math.min(TURN / 2, h), y = 589 + up * h, k = .55 * TURN / 2
+    ctx.lineTo(x, 589 + up * (h - r)); ctx.bezierCurveTo(x, y - up * r * .45, x + TURN / 2 - k, y, x + TURN / 2, y); ctx.bezierCurveTo(x + TURN / 2 + k, y, x + TURN, y - up * r * .45, x + TURN, 589 + up * (h - r))
+    const flat = !(heights[i + 1] >= 1), c = Math.min(11, h - r)
+    if (flat && c > 0) { ctx.lineTo(x + TURN, 589 + up * c); ctx.quadraticCurveTo(x + TURN, 589, x + TURN + c, 589) } else ctx.lineTo(x + TURN, 589)
+  }
+  ctx.stroke(); ctx.restore()
+}
+let level = 0, tick = 0
+function frame(t) {
+  const dt = Math.min(50, t - last || 16); last = t; tick += dt
+  if (state === "hold") {
+    if (tick > 70) { tick = 0; level = shown < words.length || Math.random() > .4 ? 22 + Math.random() ** 1.4 * 64 : 6; for (let i = turns - 1; i > 0; i--) goal[i] = goal[i - 1] * .985; goal[0] = level }
+  } else goal = goal.map((_, i) => REST[i] || 0)
+  let moving = state === "hold"
+  for (let i = 0; i < turns; i++) { const d = goal[i] - heights[i]; if (Math.abs(d) > .3) moving = true; heights[i] += d * Math.min(1, dt / (state === "hold" ? 60 : 120)) }
+  draw(); raf = moving ? requestAnimationFrame(frame) : 0
+}
+new MutationObserver(() => { if (!raf && !calm) { last = 0; raf = requestAnimationFrame(frame) } }).observe(stage, { attributes: true, attributeFilter: ["data-on"] })
+addEventListener("resize", size); document.fonts.ready.then(size); size()
+
+// Show the first example once, so the page explains itself. With reduced motion, show how it ends.
+if (calm) { load(0); next = 1; words.forEach(w => w.classList.add("on")); typed.textContent = output; said.className = "cut" }
+else timer = setTimeout(() => { if (state === "idle") { held = null; start() } }, 900)
+</script>
+</body>
+</html>

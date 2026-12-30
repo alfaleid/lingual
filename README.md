@@ -124,6 +124,7 @@ flowchart LR
 | [`app/`](app) | The background program: keyboard, microphone, engine, pasting. |
 | [`gui/`](gui) | The window, drawn with Blood's own `ui` package on Direct3D 12. |
 | [`brand/`](brand) | The logo, and the code that draws and animates it. |
+| [`docs/`](docs) | The website. |
 
 ```sh
 blood pkg fetch && blood test core       # the rules, on any system
